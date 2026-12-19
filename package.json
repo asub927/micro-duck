@@ -1,0 +1,26 @@
+{
+  "name": "microduck-pollen-valley",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Open-world 3D exploration game featuring Pollen Robotics' 15-DoF MicroDuck robot",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5173",
+    "build": "vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 5173",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "generate:world": "node scripts/generate-nanobanana-world.mjs"
+  },
+  "dependencies": {
+    "three": "^0.175.0"
+  },
+  "devDependencies": {
+    "@google/genai": "^3.8.0",
+    "@types/three": "^0.175.0",
+    "jsdom": "^26.0.0",
+    "typescript": "^5.7.3",
+    "vite": "^6.2.0",
+    "vitest": "^3.0.7"
+  }
+}
