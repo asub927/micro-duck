@@ -121,7 +121,7 @@ export class Flyer {
     const { x: previousX, y: previousY, z: previousZ } = this.position;
     const groundBefore = floor(previousX, previousZ);
     this.position.addScaledVector(this.velocity, dt);
-    this.solids?.resolve(this.position, this.velocity, previousX, previousY, previousZ);
+    this.solids?.resolve(this.position, this.velocity, previousX, previousY, previousZ, onFoot);
     if (onFoot && this.island) {
       this.clampRadius(this.island.x, this.island.z, this.island.r - 0.6);
     }

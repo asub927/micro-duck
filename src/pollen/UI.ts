@@ -1,4 +1,4 @@
-import { availableSites, worldRadius, sites, type Frame } from './map'
+import { worldRadius, sites, type Frame } from './map'
 import './ui.css'
 
 const ring = `<svg viewBox="0 0 40 40" fill="none" aria-hidden="true"><path d="M14 6a15 15 0 1 0 19 7M24 5l4 5 6-1M18 14c6 3 8 9 2 14-5-3-7-9-2-14Z" stroke="currentColor" stroke-width="1.5"/></svg>`
@@ -147,8 +147,7 @@ export class UI {
 
   update(frame: Frame) {
     if (!this.started) return
-    const count = frame.restored.size
-    const chapter = count < 4 ? 'I · The Valley' : count < 8 ? 'II · The Tide Atlas' : 'III · The Sky Engine'
+    const chapter = frame.target < 4 ? 'I · The Valley' : frame.target < 8 ? 'II · The Tide Atlas' : 'III · The Sky Engine'
     if (this.chapter.textContent !== chapter) this.chapter.textContent = chapter
     if (!this.journal.hidden) {
       this.locator.style.left = (50 + frame.x / worldRadius * 50) + '%'
@@ -168,13 +167,13 @@ export class UI {
     this.elevation.textContent = height > 0 ? `↑ ${height} m higher` : `↓ ${-height} m below`
     this.arrow.style.transform = `rotate(${frame.bearing}rad)`
     this.status.textContent = `${frame.restored.size} / ${sites.length} restored`
-    const prompt = frame.message || frame.action || (frame.inRange && !atGoal ? (frame.coop ? 'Pulse with E or ,' : 'Press E to pulse') : '')
+    const pulse = frame.coop ? 'Pulse with E or ,' : 'Press E to pulse'
+    const prompt = frame.message || (frame.inRange && !atGoal ? pulse : frame.action)
     if (this.prompt.textContent !== prompt) this.prompt.textContent = prompt
     this.prompt.hidden = !prompt
-    const available = availableSites(frame.restored)
     this.entries.forEach((entry, index) => {
       const restored = frame.restored.has(index)
-      const copy = restored ? sites[index].lore : available.includes(index) ? 'Signal active' : 'Unlocks in chapter ' + (index < 4 ? 'I' : index < 8 ? 'II' : 'III')
+      const copy = restored ? sites[index].lore : 'Signal active'
       if (entry.textContent !== copy) entry.textContent = copy
       this.dots[index].classList.toggle('is-restored', restored)
     })

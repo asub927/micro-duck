@@ -45,12 +45,12 @@ export class SolidWorld {
     this.colliders.push({ bounds, planes });
   }
 
-  resolve(position: T.Vector3, velocity: T.Vector3, previousX: number, previousY: number, previousZ: number) {
+  resolve(position: T.Vector3, velocity: T.Vector3, previousX: number, previousY: number, previousZ: number, walking = false) {
     const start = this.start.set(previousX, previousY, previousZ);
     const delta = this.delta.copy(position).sub(start);
     // Resolve one surface at a time so a glancing impact leaves the tangential motion intact.
     for (let contact = 0; contact < 8; contact++) {
-      if (!this.trace(start, delta, false)) {
+      if (!this.trace(start, delta, false, walking)) {
         start.add(delta);
         break;
       }
@@ -68,7 +68,7 @@ export class SolidWorld {
     if (delta.lengthSq() > 0 && this.trace(gaze, delta, true)) eye.copy(gaze).addScaledVector(delta, Math.max(0, this.hit.time - skin / delta.length()));
   }
 
-  private trace(start: T.Vector3, delta: T.Vector3, camera: boolean) {
+  private trace(start: T.Vector3, delta: T.Vector3, camera: boolean, walking = false) {
     const radius = camera ? cameraRadius : duckRadius;
     this.sweep.set(start, start).expandByPoint(this.end.copy(start).add(delta))
       .expandByVector(camera ? cameraPadding : duckPadding);
@@ -88,8 +88,12 @@ export class SolidWorld {
           (normal.y > 0 ? normal.y * duckFootDepth : -normal.y * duckHeight);
         const distance = plane.distanceToPoint(start) - padding;
         const rate = normal.dot(delta);
-        if (distance > nearest) {
-          nearest = distance;
+        // Slice the expanded collider at foot height. A walker can only
+        // separate along a horizontal normal, even on a sloping rock.
+        const horizontal = walking ? Math.hypot(normal.x, normal.z) : 1;
+        const separation = distance / horizontal;
+        if (horizontal > 1e-6 && separation > nearest) {
+          nearest = separation;
           nearestNormal = normal;
         }
         if (rate < -1e-9) {
@@ -117,6 +121,10 @@ export class SolidWorld {
       this.hit.time = time;
       this.hit.depth = depth;
       this.hit.normal.copy(normal);
+      if (walking) {
+        this.hit.normal.y = 0;
+        this.hit.normal.normalize();
+      }
     }
     return Number.isFinite(bestTime);
   }

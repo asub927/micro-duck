@@ -56,11 +56,8 @@ export interface Frame {
 export const sceneNames = ['nursery', 'orchard', 'reef', 'archive', 'spires', 'cathedral', 'fen',
   'observatory', 'crown', 'grave', 'caldera', 'palace']
 
+const indices = sites.map((_, i) => i)
 export function availableSites(restored: ReadonlySet<number>) {
-  if (!restored.has(0)) return [0]
-  for (let start = 0; start < sites.length; start += 4) {
-    const pending = [start, start + 1, start + 2, start + 3].filter(i => !restored.has(i))
-    if (pending.length) return pending
-  }
-  return [0]
+  const pending = indices.filter(i => !restored.has(i))
+  return pending.length ? pending : [0]
 }

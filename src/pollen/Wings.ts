@@ -107,10 +107,10 @@ export class Wings {
     const cruise = Math.min(1, speed / 15);
     const target = grounded ? 0 : lerp(1 - 0.65 * dive, 0.32 - 0.17 * dive, immersion);
     this.deployment = lerp(this.deployment, target, 1 - Math.exp(-9 * dt));
-    const effort = grounded ? 0 : lerp((1 - dive) * Math.max(lift * 0.82, 0.46 * (1 - cruise)),
+    const effort = grounded ? 0 : lerp((1 - dive) * Math.max(lift * 0.82, lerp(.68, .54, cruise)),
       Math.min(0.55, 0.055 * speed + lift * 0.3) * (1 - dive * 0.56), immersion);
     this.stroke = lerp(this.stroke, effort, 1 - Math.exp(-8 * dt));
-    this.phase = (this.phase + dt * lerp(19.5, 11, immersion)) % (2 * Math.PI);
+    this.phase = (this.phase + dt * lerp(16 + 3.5 * lift - 2 * cruise, 11, immersion)) % (2 * Math.PI);
     const spread = this.deployment;
     this.root.visible = spread > .025;
     const beat = Math.sin(this.phase);

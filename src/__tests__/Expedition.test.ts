@@ -5,8 +5,8 @@ import { Flyer } from '../pollen/Flight'
 import { Trials } from '../pollen/Trials'
 import { sites, availableSites } from '../pollen/map'
 
-it('unlocks a new chapter for existing four-garden saves', () => {
-  expect(availableSites(new Set([0,1,2,3]))).toEqual([4,5,6,7])
+it('keeps every unrestored field active for existing saves', () => {
+  expect(availableSites(new Set([0,1,2,3]))).toEqual([4,5,6,7,8,9,10,11])
   expect(availableSites(new Set(sites.map((_,i) => i)))).toEqual([0])
 })
 

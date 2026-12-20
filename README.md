@@ -8,7 +8,7 @@ Explore twelve gardens in a continuous world. Pulse beside the flower at the Gol
 | II · The Tide Atlas | Copper Spires, Tide Cathedral, Lantern Fen, Glass Observatory | Fly the hoop course, ring submerged bells, escort a firefly and align the lenses. |
 | III · The Sky Engine | Aurora Crown, Leviathan Grave, Ember Caldera, Sunken Palace | Race below the surface, settle on each patch, open the timed gate and deliver the palace core. |
 
-Within each chapter you can tackle gardens in any order. Follow the glowing markers, then pulse the central flower to restore the garden. After all twelve, pulse the nursery again. The field journal shows your position, active destination and discoveries.
+Visit gardens in any order. Chapters group nearby gardens. Pulse within 5 m of a marked trial ring or 8.5 m of a central flower. Follow the glowing markers, then pulse the central flower to restore the garden. After all twelve, pulse the nursery again. The field journal shows your position, active destination and discoveries.
 
 ## Play
 
@@ -23,7 +23,7 @@ Run `npm ci` and `npm run dev`, then open the address printed by Vite. The game 
 
 Drag to look around, scroll to zoom, press **J** for the field journal and **R** to bring player two back beside player one. Walking stops at the rim. Hold Rise to take off before crossing the edge, then dive over open water. A luminous curtain marks the outer boundary. When approaching a garden from below, rise above its rim before flying inward.
 
-Restored flowers and completed trials save on this browser origin. Reloading restarts an unfinished trial. Earlier four-garden saves unlock chapter II automatically. Select **Start fresh** before beginning to clear expedition progress. The title’s Classic link opens the original Pollen Valley game with its own save.
+Restored flowers and completed trials save on this browser origin. Reloading restarts an unfinished trial. Earlier four-garden saves retain their progress. Select **Start fresh** before beginning to clear expedition progress. The title’s Classic link opens the original Pollen Valley game with its own save.
 
 ## Verify
 

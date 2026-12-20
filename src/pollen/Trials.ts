@@ -26,6 +26,7 @@ interface Trial {
 }
 
 const colors = [0xffbd72, 0x79ffe2, 0xf3ff8f, 0xecaaff, 0xa3f7ff, 0x9cddff, 0xff8653, 0xffe4a2];
+export const trialPulseRange = 5;
 const escortLength = 16;
 const markerRing = new THREE.TorusGeometry(1, 0.045, 8, 48);
 const markerGem = new THREE.OctahedronGeometry(0.48);
@@ -117,7 +118,7 @@ export class Trials {
     const step = trial.steps[trial.current];
     const { x, y, z } = step.position;
     const action = trial.time > 0 ? `${step.action} ${Math.ceil(trial.time)}s` : step.action;
-    return { x, y, z, action };
+    return { x, y, z, action, acceptsPulse: step.move === 'pulse' };
   }
 
   update(dt: number, available: number[], players: Player[]) {
@@ -143,7 +144,8 @@ export class Trials {
     if (!trial || this.solved.has(index) || !this.available.has(index)) return '';
     const step = trial.steps[trial.current];
     if (step.move !== 'pulse') return step.action;
-    if (step.position.distanceTo(player.position) > 5) return 'Move closer to the glowing ring, then pulse.';
+    const distance = step.position.distanceTo(player.position);
+    if (distance > trialPulseRange) return `Move closer. Ring is ${Math.ceil(distance)} m away. Pulse within ${trialPulseRange} m.`;
     if (index === 10) trial.time = 9;
     if (index === 11 && trial.current === 0) trial.runner = player;
     this.advance(index, trial);

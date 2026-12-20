@@ -8,7 +8,8 @@ import { floor, sites, sceneNames, availableSites, worldRadius, maxAltitude, min
 import { UI } from './UI';
 import { World } from './World';
 
-import { Trials } from './Trials';
+import { Trials, trialPulseRange } from './Trials';
+const flowerRange = 8.5;
 const storageKey = 'microduck.pollen.progress.v1';
 const flightCodes = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ShiftLeft', 'ControlLeft', 'KeyE',
@@ -260,16 +261,26 @@ export class Game {
     const index = this.nearestTarget(player);
     const { restored, complete } = this.progress;
     this.audio.playLidarPing();
-    if (this.trials.goal(index)) {
+    const nearby = sites.findIndex((_, i) => this.siteDistance(i, player) <= flowerRange);
+    if (nearby >= 0 && restored.has(nearby) && (complete || nearby !== index)) {
+      this.pulses[playerIndex].emit(player.position, 0xffd072, 12);
+      this.announce(`${sites[nearby].name} is already restored.`, 2);
+      return;
+    }
+    const goal = this.trials.goal(index);
+    if (goal) {
       this.pulses[playerIndex].emit(player.position, 0x95ebec, 8);
       const response = this.trials.pulse(index, player);
       if (this.trials.solved.has(index)) this.finishTrial();
-      else this.announce(response, 1.8);
+      else if (goal.acceptsPulse && this.trials.goal(index)?.action !== goal.action) {
+        this.audio.playChime(660);
+        this.announce(response, 1.5);
+      } else this.announce(response || goal.action, 2);
       return;
     }
-    if (complete || this.siteDistance(index, player) > 8.5) {
+    if (complete || this.siteDistance(index, player) > flowerRange) {
       this.pulses[playerIndex].emit(player.position, 0x95ebec, 12);
-      if (!complete) this.announce(`Signal points toward ${sites[index].name}.`, 2.3);
+      if (!complete) this.announce(`${sites[index].name} · Pulse within ${flowerRange} m of the flower.`, 2.3);
       return;
     }
     this.pulses[playerIndex].emit(player.position, 0xffd072, 23);
@@ -281,10 +292,7 @@ export class Game {
     } else {
       restored.add(index);
       this.audio.playNFCScan();
-      if (index === 0) this.announce('Nursery awake. Three gardens are calling.');
-      else if (restored.size === 4) this.announce('Chapter II · The Tide Atlas. Four new signals beyond the valley.', 6);
-      else if (restored.size === 8) this.announce('Chapter III · The Sky Engine. Follow the outer beacons.', 6);
-      else if (restored.size === sites.length) this.announce('All pollen gathered. Return to the Golden Nursery.', 7);
+      if (restored.size === sites.length) this.announce('All pollen gathered. Return to the Golden Nursery.', 7);
       else this.announce(`${sites[index].name} restored. ${sites.length - restored.size} to go.`, 4.5);
     }
     this.save();
@@ -398,6 +406,8 @@ export class Game {
     const goal = this.trials.goal(target);
     const site = goal ?? sites[target];
     this.frame.goalY = site.y;
+    this.frame.distance = Math.hypot(site.x - player.position.x, site.y - player.position.y, site.z - player.position.z);
+    this.frame.inRange = goal ? goal.acceptsPulse && this.frame.distance <= trialPulseRange : this.frame.distance <= flowerRange;
     this.frame.action = goal?.action ?? '';
     this.frame.target = target;
     this.frame.x = player.position.x;
@@ -410,8 +420,7 @@ export class Game {
       sites.some(s => Math.abs(y - s.y) < .2 && Math.abs(Math.hypot(x-s.x,z-s.z) - s.r) < 1.5))) {
       this.frame.action = 'Hold Space to lift off before crossing the edge';
     }
-    this.frame.distance = Math.hypot(site.x - x, site.y - y, site.z - z);
-    this.frame.inRange = this.frame.distance <= 8.5;
+
     const heading = Math.atan2(site.x - player.position.x, player.position.z - site.z) + this.yaw;
     this.frame.bearing = Math.atan2(Math.sin(heading), Math.cos(heading));
     this.ui.update(this.frame);
