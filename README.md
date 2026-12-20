@@ -1,6 +1,14 @@
 # MicroDuck · The Last Pollinator
 
-A short, open-world flying adventure for desktop browsers. Start in the Golden Nursery. Pulse to wake the flower, then choose your own route through the Wind Orchard, Bell Reef and Deep Archive. Return to the nursery with all four flowers awake and pulse once more.
+Explore twelve gardens in a continuous world. Pulse beside the flower at the Golden Nursery to begin.
+
+| Chapter | Destinations | Objective |
+| --- | --- | --- |
+| I · The Valley | Golden Nursery, Wind Orchard, Bell Reef, Deep Archive | Wake all four flowers in the central valley. |
+| II · The Tide Atlas | Copper Spires, Tide Cathedral, Lantern Fen, Glass Observatory | Fly the hoop course, ring submerged bells, escort a firefly and align the lenses. |
+| III · The Sky Engine | Aurora Crown, Leviathan Grave, Ember Caldera, Sunken Palace | Race below the surface, settle on each patch, open the timed gate and deliver the palace core. |
+
+Within each chapter you can tackle gardens in any order. Follow the glowing markers, then pulse the central flower to restore the garden. After all twelve, pulse the nursery again. The field journal shows your position, active destination and discoveries.
 
 ## Play
 
@@ -13,14 +21,22 @@ Run `npm ci` and `npm run dev`, then open the address printed by Vite. The game 
 | Dive | Left Shift | . |
 | Pulse | E | , |
 
-Drag to look around, scroll to zoom, press **J** for the field journal and **R** to bring player two back beside player one. Fly beyond the island edge before diving. When approaching a garden from below, rise above its rim before flying inward.
+Drag to look around, scroll to zoom, press **J** for the field journal and **R** to bring player two back beside player one. Walking stops at the rim. Hold Rise to take off before crossing the edge, then dive over open water. A luminous curtain marks the outer boundary. When approaching a garden from below, rise above its rim before flying inward.
 
-Restorations save in this browser. Select **Start fresh** before beginning to clear expedition progress. The title’s Classic link opens the original Pollen Valley game with its own save.
+Restored flowers and completed trials save on this browser origin. Reloading restarts an unfinished trial. Earlier four-garden saves unlock chapter II automatically. Select **Start fresh** before beginning to clear expedition progress. The title’s Classic link opens the original Pollen Valley game with its own save.
 
 ## Verify
 
 Run `npm run typecheck`, `npm test` and `npm run build`. For a browser journey, install Chromium with `npx playwright install chromium`, leave the dev server running and run `npm run test:journey` in a second terminal. Set `GAME_URL` if the server uses a different port from 5173. Set `GAME_SHOTS` to a directory to capture images.
 
-Use `?scene=orchard`, `?scene=reef`, `?scene=archive` or `?scene=nursery` to inspect an approach. The console helper `window.__pollen.state()` reports positions, progress, frame rate estimates and rendering counts. The browser test jumps between named scenes. The flight simulation test covers traveling between the same locations with movement inputs.
+In development, use `?scene=spires`, `?scene=palace`, `?scene=orchard`, `?scene=reef`, `?scene=archive` or `?scene=nursery` to inspect an approach. The console helper `window.__pollen.state()` reports positions, progress, frame rate estimates and rendering counts. The browser test jumps between named scenes and seeds progress for the migration and ending checks. The movement tests fly between all twelve sites and navigate each trial from its first checkpoint.
 
 See [the design brief](DESIGN.md) for the creative direction and review criteria.
+
+## Flight and water
+
+Hold Space to unfold the wings and climb. Steer to bank, release the climb key to glide, and hold Left Shift over open water to dive. Release near the waterline to float. Deeper down the duck holds its depth, so you can explore without fighting a constant upward pull. Hold Space to surface again.
+
+Solid scenery blocks the duck’s body. Approach a flower from the side, steer around tree trunks and use the openings between columns and ribs. The camera shortens its follow distance near solid objects. Leaves, petals and visual effects remain passable.
+
+With the development server running, use `node scripts/traversal.mjs` to check takeoff, ocean entry and resurfacing. The script accepts the same environment variables as the journey test.

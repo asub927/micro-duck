@@ -148,3 +148,31 @@
   .pollen-intro h1 { font-size: clamp(62px, 15vw, 89px); }
 }
 .pollen-elevation { margin-top: 2px; font-size: 11px; color: var(--pollen-gold); }
+.pollen-chapter { font: 22px/1.2 var(--pollen-serif); margin-bottom: 4px; }
+.pollen-chart {
+  position: relative;
+  margin: 18px auto;
+  width: 86%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 1px solid var(--pollen-line);
+  background: repeating-radial-gradient(circle, transparent 0 16%, #fff2d928 16.3% 16.7%), #081f1c;
+}
+.pollen-chart span, .pollen-chart i {
+  position: absolute;
+  transform: translate(-50%,-50%);
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: #41594e;
+  font: 11px/17px var(--pollen-sans);
+  text-align: center;
+}
+.pollen-chart span.is-restored { color: #142620; background: #a2ceaa; }
+.pollen-chart span.is-target { outline: 2px solid var(--pollen-gold); color: var(--pollen-gold); }
+.pollen-chart i { width: 7px; height: 7px; background: white; box-shadow: 0 0 0 2px #167e88; }
+.pollen-journal { top: 142px; max-height: calc(100% - 165px); }
+@media (max-width: 680px) {
+  .pollen-dots { display: none; }
+  .pollen-chapter { font-size: 16px; }
+}

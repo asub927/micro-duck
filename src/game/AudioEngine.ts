@@ -65,6 +65,34 @@ export class AudioEngine {
     this.skateFilter.frequency.setTargetAtTime(freqBase + speed * 42, this.ctx.currentTime, 0.06);
   }
 
+  // The continuous noise source is otherwise idle in the flying expedition.
+  public travel(speed: number, immersed: boolean, grounded: boolean): void {
+    if (!this.ctx || !this.skateGain || !this.skateFilter) return;
+    const now = this.ctx.currentTime;
+    const motion = grounded ? 0 : Math.min(speed / 18, 1);
+    this.skateFilter.frequency.setTargetAtTime(immersed ? 164 + 110 * motion : 380 + motion * 820, now, .16);
+    this.skateFilter.Q.value = immersed ? 1.2 : .45;
+    this.skateGain.gain.setTargetAtTime(immersed ? .09 + motion * .27 : motion * .17, now, .13);
+  }
+
+  public splash(speed: number): void {
+    if (!this.ctx || !this.masterGain || !this.noiseBuffer) return;
+    const now = this.ctx.currentTime;
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(5800, now);
+    filter.frequency.exponentialRampToValueAtTime(270, now + .52);
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(.001, now);
+    gain.gain.exponentialRampToValueAtTime(.14 + Math.min(1, speed/10) * .45, now + .03);
+    gain.gain.exponentialRampToValueAtTime(.001, now + .68);
+    noise.connect(filter).connect(gain).connect(this.masterGain);
+    noise.start(now);
+    noise.stop(now + .7);
+  }
+
   public playQuack(pitchMult = 1.0): void {
     if (!this.ctx || !this.masterGain) return;
     const now = this.ctx.currentTime;

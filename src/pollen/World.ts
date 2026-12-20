@@ -1,12 +1,24 @@
 import * as T from 'three';
-import { floor, sites } from './map';
+import { addCaustics, underwaterShafts, waterSurface } from './Ocean';
+import { waterLevel } from './Flight';
+import { SolidWorld } from './Solids';
+import { floor, maxAltitude, minAltitude, sites, worldRadius } from './map';
 
 const TAU = Math.PI * 2;
+const islandDepths = [14, 28, 16, 17, 24, 35, 21, 19, 31, 21, 24, 36];
 const palette = [
   { top: '#8e9d57', edge: '#535633', stone: '#343e3e', leaf: '#789751', petal: '#ffca56', glow: '#ffd56f' },
   { top: '#7ea779', edge: '#415d58', stone: '#34434e', leaf: '#8ac797', petal: '#f5a1be', glow: '#d2ffc5' },
   { top: '#518b82', edge: '#3a636a', stone: '#2e4f62', leaf: '#5dcebb', petal: '#ffa9ab', glow: '#82f7e8' },
   { top: '#666371', edge: '#47485f', stone: '#32364c', leaf: '#7779a7', petal: '#b89ae8', glow: '#bcb3ff' },
+  { top: '#a47d57', edge: '#784945', stone: '#48352e', leaf: '#c79460', petal: '#ffd383', glow: '#ffe8ae' },
+  { top: '#637e88', edge: '#465c78', stone: '#354362', leaf: '#95b3c9', petal: '#e6caff', glow: '#c2f5ff' },
+  { top: '#799c64', edge: '#46694b', stone: '#2c5040', leaf: '#9dde75', petal: '#e7ed77', glow: '#daff9f' },
+  { top: '#65769b', edge: '#434e80', stone: '#303151', leaf: '#827fc2', petal: '#b9dfff', glow: '#a6fbff' },
+  { top: '#789094', edge: '#576479', stone: '#39485f', leaf: '#a696bd', petal: '#bcebe4', glow: '#aef9e3' },
+  { top: '#608e85', edge: '#3d6262', stone: '#2b484f', leaf: '#81b2a5', petal: '#88f4bb', glow: '#96ffe0' },
+  { top: '#9b644e', edge: '#754540', stone: '#483039', leaf: '#b68f56', petal: '#ff8c4d', glow: '#ffc269' },
+  { top: '#7c8d77', edge: '#435c64', stone: '#34495b', leaf: '#9bb29b', petal: '#f2e0af', glow: '#fff3c4' },
 ];
 
 function random(seed: number) {
@@ -21,6 +33,8 @@ const instanceDummy = new T.Object3D();
 class Stamps {
   private matrices: T.Matrix4[] = [];
   private colors: T.Color[] = [];
+
+  constructor(private readonly solid = false) {}
 
   add(x: number, y: number, z: number, sx: number, sy: number, sz: number, color: T.ColorRepresentation, rx = 0, ry = 0, rz = 0) {
     instanceDummy.position.set(x, y, z);
@@ -38,6 +52,7 @@ class Stamps {
       mesh.setMatrixAt(i, matrix);
       mesh.setColorAt(i, this.colors[i]);
     });
+    mesh.userData.solid = this.solid;
     parent.add(mesh);
     return mesh;
   }
@@ -73,7 +88,7 @@ function skyDome() {
         vec3 sun=normalize(vec3(-.37,.24,-1.));
         float l=max(dot(d,sun),0.);
         float h=max(d.y,0.);
-        vec3 top=vec3(.094,.30,.30), horizon=vec3(.72,.77,.60);
+        vec3 top=vec3(.072,.26,.43), horizon=vec3(.67,.73,.65);
         vec3 color=mix(horizon,top,smoothstep(-.035,.66,d.y));
         color=mix(color,vec3(.81,.57,.34),pow(l,8.)*.66);
         color+=vec3(.55,.26,.08)*pow(l,34.);
@@ -84,51 +99,17 @@ function skyDome() {
         float cl=smoothstep(.49,.73,n)*smoothstep(-.03,.12,d.y)*(1.-smoothstep(.64,.98,d.y));
         vec3 cloud=mix(vec3(.43,.52,.49),vec3(1.,.76,.52),pow(l,5.));
         color=mix(color,cloud*mix(.84,1.23,smoothstep(.49,.68,n)),cl*.83);
-        color=mix(color,vec3(.035,.18,.22)*mix(.54,1.65,smoothstep(-.32,.8,d.y)),immersion);
+        vec3 submerged=mix(vec3(.005,.026,.069),vec3(.013,.086,.14),smoothstep(-.64,.27,d.y));
+        float rays=pow(.5+.5*sin(d.x*19.+d.z*9.+fbm(d.xz*4.+time*.04)*3.),5.);
+        submerged+=vec3(.026,.083,.095)*rays*smoothstep(-.35,.65,d.y);
+        color=mix(color,submerged,immersion);
         gl_FragColor=vec4(color,1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
   });
-  const mesh = new T.Mesh(new T.SphereGeometry(320, 24, 16), material);
+  const mesh = new T.Mesh(new T.SphereGeometry(740, 24, 16), material);
   mesh.renderOrder = -20;
-  return mesh;
-}
-
-function waterSurface() {
-  const material = new T.ShaderMaterial({
-    transparent: true, side: T.DoubleSide, depthWrite: false,
-    uniforms: { time: { value: 0 } },
-    vertexShader: `
-      varying vec3 vWorld;
-      void main(){
-        vWorld=(modelMatrix*vec4(position,1.)).xyz;
-        gl_Position=projectionMatrix*viewMatrix*vec4(vWorld,1.);
-      }`,
-    fragmentShader: `
-      varying vec3 vWorld;
-      uniform float time;
-      void main(){
-        vec2 p=vWorld.xz;
-        vec3 ray=normalize(cameraPosition-vWorld);
-        float w=sin(.47*p.x+.73*p.y+time*.78+.77*sin(.32*p.y-time*.3));
-        w+=sin(-.78*p.x+.35*p.y-time*1.05+.58*sin(p.y*.89))*.55;
-        float ridge=pow(max(w*.64,0.),7.);
-        float fresnel=pow(1.-abs(ray.y),3.);
-        float path=exp(-pow((p.x+12.)*.027,2.))*smoothstep(2.,83.,-p.y);
-        vec3 color=mix(vec3(.087,.31,.30),vec3(.34,.53,.50),fresnel);
-        color+=vec3(.26,.32,.22)*ridge*(.55+path);
-        color+=vec3(.26,.15,.039)*path*fresnel;
-        float distanceFade=smoothstep(75.,165.,distance(vWorld,cameraPosition));
-        color=mix(color,vec3(.46,.60,.51),distanceFade*.74);
-        gl_FragColor=vec4(color,mix(.18,.91,max(fresnel*.92,distanceFade))+.08*ridge);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }`,
-  });
-  const mesh = new T.Mesh(new T.PlaneGeometry(540, 540), material);
-  mesh.rotation.x = -Math.PI / 2;
-  mesh.position.y = -6;
   return mesh;
 }
 
@@ -138,13 +119,17 @@ function terrain(radius: number, depth: number, top: T.ColorRepresentation, edge
   const pos: number[] = [];
   const col: number[] = [];
   const vertices: T.Vector3[][] = [];
-  const offsets = Array.from({ length: sides }, () => .98 + rng() * .04);
+  const offsets = Array.from({ length: sides }, (_, j) => {
+    const a = j * TAU / sides;
+    return .98 + rng() * .04 + (seed >= 57 ? .031 * Math.sin(a * (3 + seed % 3)) + .018 * Math.cos(a * 7) : 0);
+  });
   const shades = [new T.Color(top),new T.Color(top),new T.Color(top),new T.Color(top),new T.Color(edge),new T.Color(stone),new T.Color(stone),new T.Color(stone)];
   const levels = [[0,0],[.27,0],[.57,0],[.84,0],[1,0],[.97,-.12],[.68,-.46],[.21,-1]];
   levels.forEach(([r,h], i) => {
     vertices.push(offsets.map((offset, j) => {
       const a = TAU * j / sides;
-      const irregularity = i === 0 ? 0 : i === 4 ? offset : offset * (.95 + rng() * .10);
+      // Circumscribe the circular contact edge with the terrain polygon.
+      const irregularity = i === 0 ? 0 : i === 4 ? 1 / Math.cos(Math.PI / sides) : offset * (.95 + rng() * .10);
       const y = i < 5 ? 0 : (h + (rng()-.5)*.15) * depth;
       return new T.Vector3(Math.cos(a)*r*radius*irregularity,y,Math.sin(a)*r*radius*irregularity);
     }));
@@ -191,16 +176,20 @@ function terrain(radius: number, depth: number, top: T.ColorRepresentation, edge
         float upper=smoothstep(-.48,.1,groundPosition.y);
         float grain=brushNoise(vec2(p.x*.81+p.y*.93,groundPosition.y*4.1+p.y*.25));
         diffuseColor.rgb *= mix(.80+.33*grain,.86+.21*brushNoise(p*.63)+.23*grass,upper);`);
+    addCaustics(shader);
   };
   return new T.Mesh(geometry,material);
 }
 
 const matte = new T.MeshStandardMaterial({ roughness:.88, flatShading:true });
+matte.onBeforeCompile = addCaustics;
 const bright = new T.MeshStandardMaterial({ roughness:.52, flatShading:true, emissive:0x5c4824, emissiveIntensity:.22 });
 const rockGeo = new T.IcosahedronGeometry(1, 0);
 const leafGeo = new T.IcosahedronGeometry(1, 1);
 const stemGeo = new T.CylinderGeometry(.55, 1, 1, 5);
 const slabGeo = new T.BoxGeometry(1, 1, 1);
+const flowerBaseSolid = new T.CylinderGeometry(1.52,1.52,.38,12);
+const bellSolid = new T.CylinderGeometry(.38,.86,1.16,14);
 const shadeGeo = new T.PlaneGeometry(2,2);
 shadeGeo.rotateX(-Math.PI/2);
 
@@ -225,7 +214,8 @@ function decorate(parent: T.Object3D, index: number, radius: number) {
   const rng = random(2301 + 63 * index);
   const scheme = palette[index];
   const shadows=new Stamps();
-  const rocks = new Stamps(), leaves = new Stamps(), stems = new Stamps(), petals = new Stamps(), ruins = new Stamps();
+  const rocks = new Stamps(true), leaves = new Stamps(), stems = new Stamps(), petals = new Stamps();
+  const ruins = new Stamps(), trunks = new Stamps(true), pillars = new Stamps(true);
   const flower = (x: number,z: number,s: number, phase: number, y = 0) => {
     stems.add(x,y+s*.64,z,s*.065,s*1.28,s*.065,scheme.leaf,0,0,-.07);
     const core = index === 0 ? '#e79733' : scheme.glow;
@@ -238,7 +228,7 @@ function decorate(parent: T.Object3D, index: number, radius: number) {
     leaves.add(x+Math.cos(a)*s*.19,y+s*.48,z+Math.sin(a)*s*.19,s*.25,s*.056,s*.11,scheme.leaf,0,-a,-.18);
   };
 
-  for(let i=0;i<460;i++) {
+  for(let i=0;i<(index < 4 ? 460 : 208);i++) {
     const a=rng()*TAU, r=Math.sqrt(rng())*radius*.985;
     const x=Math.cos(a)*r, z=Math.sin(a)*r;
     if(r<3.15 || (index===0 && ((Math.abs(x)<1.53 && z>0) || (Math.abs(x-2.55)<1.33 && z>7.4)))) continue;
@@ -269,7 +259,7 @@ function decorate(parent: T.Object3D, index: number, radius: number) {
     shadows.add(x+.2,.022,z+.31,1.04,1,1.32,'#ffffff',0,.58);
     if (index < 2) {
       shadows.add(x+h*.22,.024,z+h*.31,h*.41,1,h*.56,'#ffffff',0,.58);
-      stems.add(x,h*.41,z,.24,h*.88,.23,index===0?'#4b4539':'#3f5e56',0,a,-.14);
+      trunks.add(x,h*.41,z,.24,h*.88,.23,index===0?'#4b4539':'#3f5e56',0,a,-.14);
       for(let j=0;j<5;j++) {
         const b=j*TAU/5+a, ox=Math.cos(b)*h*.29, oz=Math.sin(b)*h*.29;
         stems.add(x+ox*.51,h*.70,z+oz*.51,.11,h*.42,.11,'#514e39',0,-b,-.82);
@@ -304,9 +294,9 @@ function decorate(parent: T.Object3D, index: number, radius: number) {
     const r=radius*(index===3?.78:.87);
     const h=(index===3?2.7:.9)*(1+rng()*.7);
     const x=Math.cos(a)*r,z=Math.sin(a)*r;
-    ruins.add(x,h*.5,z,.55,h,.6,scheme.stone,0,-a,.12);
-    ruins.add(x,h*.81,z,.64,.10,.64,scheme.glow,0,-a,.12);
-    if(index===3) ruins.add(x,h*1.02,z,.71,.23,.71,scheme.edge,0,-a,.12);
+    pillars.add(x,h*.5,z,.55,h,.6,scheme.stone,0,-a,.12);
+    pillars.add(x,h*.81,z,.64,.10,.64,scheme.glow,0,-a,.12);
+    if(index===3) pillars.add(x,h*1.02,z,.71,.23,.71,scheme.edge,0,-a,.12);
   }
 
   for(let i=0;i<22;i++){
@@ -327,6 +317,8 @@ function decorate(parent: T.Object3D, index: number, radius: number) {
   rocks.flush(parent,rockGeo,matte);
   const foliage = leaves.flush(parent,leafGeo,matte);
   stems.flush(parent,stemGeo,matte);
+  trunks.flush(parent,stemGeo,matte);
+  pillars.flush(parent,slabGeo,matte);
   const blooms = petals.flush(parent,leafGeo,bright);
   ruins.flush(parent,slabGeo,matte);
   return (detailed: boolean) => {
@@ -343,6 +335,7 @@ function restorationFlower(parent: T.Object3D, index: number) {
   const petalMat = new T.MeshStandardMaterial({color:scheme.petal,emissive:scheme.petal,emissiveIntensity:.21,roughness:.36,flatShading:true});
   const base = new T.Mesh(new T.CylinderGeometry(1.08,1.66,.38,12),stemMat);
   base.position.y=.19;
+  base.userData.solid = flowerBaseSolid;
   parent.add(base);
   const dish=new T.Mesh(new T.TorusGeometry(.95,.06,7,32),lightMat);
   dish.rotation.x=Math.PI/2;
@@ -353,6 +346,7 @@ function restorationFlower(parent: T.Object3D, index: number) {
   parent.add(rotor);
   const core=new T.Mesh(new T.IcosahedronGeometry(.42,1),lightMat);
   core.position.y=.21;
+  core.userData.solid = true;
   rotor.add(core);
   const petals=new Stamps(), reeds=new Stamps();
   for(let i=0;i<9;i++){
@@ -376,6 +370,7 @@ function splitHalo(radius: number, color: number) {
   for(const [start,arc] of [[.27,3.47],[4.09,1.56]]){
     const outer=new T.Mesh(new T.TorusGeometry(radius,radius*.046,7,45,arc),stone);
     outer.rotation.z=start;
+    outer.userData.solid = true;
     group.add(outer);
     const inner=new T.Mesh(new T.TorusGeometry(radius*.953,radius*.013,5,46,arc),enamel);
     inner.rotation.z=start;
@@ -429,7 +424,7 @@ function waterfall() {
 }
 
 function architecture(parent: T.Object3D,index: number) {
-  const shells=new Stamps(), lamps=new Stamps(), rocks=new Stamps();
+  const shells=new Stamps(true), lamps=new Stamps(), rocks=new Stamps(true);
   const light=new T.MeshStandardMaterial({emissive:index===3?0xd2823d:0x45cbbd,emissiveIntensity:1.2,roughness:.65});
   if(index===2){
     for(let i=0;i<5;i++){
@@ -439,6 +434,7 @@ function architecture(parent: T.Object3D,index: number) {
       const lathe=new T.Mesh(new T.LatheGeometry([new T.Vector2(.19,.61),new T.Vector2(.37,.57),new T.Vector2(.44,.40),new T.Vector2(.57,.05),new T.Vector2(.86,-.38),new T.Vector2(.92,-.55),new T.Vector2(.75,-.51),new T.Vector2(.58,-.35),new T.Vector2(.31,.20)],14),matte.clone());
       lathe.material.color.set('#7b9d87');
       lathe.position.set(x+Math.cos(a)*.81,4.6,z+Math.sin(a)*.81);
+      lathe.userData.solid = bellSolid;
       parent.add(lathe);
       lamps.add(lathe.position.x,3.95,lathe.position.z,.27,.43,.27,'#82f5ec');
     }
@@ -500,6 +496,7 @@ function orchardDetails(parent: T.Object3D) {
     const x=Math.cos(a)*11.8,z=Math.sin(a)*11.8;
     const base=new T.Mesh(new T.CylinderGeometry(.075,.26,4.1,6),oreMaterial);
     base.position.set(x,2,z);
+    base.userData.solid = true;
     parent.add(base);
     const rotor=new T.Group();
     rotor.position.set(x,4.05,z);
@@ -517,6 +514,162 @@ function orchardDetails(parent: T.Object3D) {
     }
   }
   return vanes;
+}
+
+function boundary() {
+  const material = new T.ShaderMaterial({
+    transparent: true, depthWrite: false, side: T.DoubleSide,
+    blending: T.AdditiveBlending,
+    uniforms: { time: {value: 0} },
+    vertexShader: `
+      varying vec3 vWorld;
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        vWorld = (modelMatrix * vec4(position, 1.)).xyz;
+        gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.);
+      }`,
+    fragmentShader: `
+      uniform float time;
+      varying vec3 vWorld;
+      varying vec2 vUv;
+      void main() {
+        float distanceFade = 1. - smoothstep(20., 200., distance(cameraPosition, vWorld));
+        float strands = pow(.5 + .5 * sin(vUv.x * 1005.31 + sin(vWorld.y * .14 - time) * .38), 26.);
+        float bands = pow(.5 + .5 * sin((vWorld.y + 6.) * .16 - time * .48), 26.);
+        float ring = exp(-abs(vWorld.y + 6.) * 1.62);
+        float veil = smoothstep(0., .08, vUv.y) * (1. - smoothstep(.90, 1., vUv.y));
+        float opacity = max(distanceFade * veil * (.06 + strands * .31 + bands * .11), ring * .52 * distanceFade);
+        gl_FragColor = vec4(mix(vec3(.42, .82, .72), vec3(.86, 1., .75), ring), opacity);
+        #include <colorspace_fragment>
+      }`,
+  });
+  const mesh = new T.Mesh(new T.CylinderGeometry(worldRadius,worldRadius,maxAltitude-minAltitude,160,1,true),material);
+  mesh.position.y = (maxAltitude + minAltitude) / 2;
+  mesh.renderOrder = 3;
+  return mesh;
+}
+
+function regionalLandmark(parent: T.Object3D, index: number, radius: number) {
+  const scheme = palette[index];
+  const rng = random(910 + index * 172);
+  const rock = new Stamps(true), wall = new Stamps(true), shaft = new Stamps(true), light = new Stamps();
+  const lit = new T.MeshStandardMaterial({ color: scheme.glow, emissive: scheme.glow, emissiveIntensity: .42, roughness: .65 });
+  const frame = new T.MeshStandardMaterial({color: scheme.edge, metalness: .32, roughness: .55 });
+  const arc = (x: number, y: number, z: number, size: number, thickness: number, angle: number, span: number, glowing = false) => {
+    const piece = new T.Mesh(new T.TorusGeometry(size,thickness,6,32,span),glowing ? lit : frame);
+    piece.position.set(x,y,z);
+    piece.rotation.z = angle;
+    piece.userData.solid = !glowing;
+    parent.add(piece);
+    return piece;
+  };
+
+  if (index === 4) {
+    // Wind pipes bound in copper straps.
+    for (let i=0;i<19;i++) {
+      const a = i*2.39996, r = radius*(.44 + rng()*.43);
+      const x=Math.cos(a)*r, z=Math.sin(a)*r, h=6+rng()*20, w=1.4+rng()*2.2;
+      rock.add(x,1.1,z,w*1.64,2.6,w*1.51,scheme.stone,0,a);
+      shaft.add(x,h*.48,z,w,h,w,scheme.edge,0,a,.11*Math.sin(a));
+      shaft.add(x,h*.83,z,w*.9,.7,w*.9,scheme.petal,0,a);
+      shaft.add(x,h*.96,z,w*1.06,1.5,w*1.06,scheme.top,0,a);
+      light.add(x,h*.99,z,w*.39,.47,w*.39,scheme.glow);
+    }
+  } else if (index === 5) {
+    // Flooded nave with open pointed vaulting.
+    for (let i=0;i<7;i++) {
+      const z=(i-3)*6.8;
+      for (const side of [-1, 1]) {
+        wall.add(side*11,5.3,z,2.35,10.6,2.3,scheme.edge);
+        wall.add(side*11,1,z,3.2,2,3.2,scheme.stone);
+        light.add(side*10.6,5,z+1.18,.22,6.25,.11,scheme.glow);
+        arc(side*4.45,8.9,z,7.3,.54,side===1?.44:.90,1.80);
+      }
+    }
+    arc(0,12,-21.4,4.5,.32,0,TAU,true);
+  } else if (index === 6) {
+    // Bioluminescent marsh lanterns on forked stems.
+    for (let i=0;i<34;i++) {
+      const a=i*2.39996, r=radius*(.24+rng()*.7), h=2+rng()*5.8;
+      const x=Math.cos(a)*r,z=Math.sin(a)*r;
+      shaft.add(x,h*.42,z,.16,h,.18,scheme.stone,.16,a,.25);
+      for (let j=0;j<3;j++) {
+        const b=a+j*TAU/3, off=.7+rng()*.6, dy=(j-1)*.62;
+        rock.add(x+Math.cos(b)*off,h*.79+dy,z+Math.sin(b)*off,.65,1.25,.65,scheme.leaf,.26,b,.32);
+        light.add(x+Math.cos(b)*off,h*.67+dy,z+Math.sin(b)*off,.46,1.0,.46,scheme.glow,.26,b,.32);
+      }
+    }
+  } else if (index === 7) {
+    // An elevated open telescope, leaving the restoration platform clear.
+    for (const x of [-9,9]) {
+      wall.add(x,6.4,-11,1.6,12.8,2.4,scheme.edge,0,0,-x*.021);
+      light.add(x,6.0,-9.77,.12,10.8,.13,scheme.glow,0,0,-x*.021);
+    }
+    const glass = new T.MeshStandardMaterial({color:scheme.petal,metalness:.58,roughness:.16,transparent:true,opacity:.55,depthWrite:false});
+    const rim = arc(0,14,-11,8.1,.63,0,TAU);
+    const lens = new T.Mesh(new T.SphereGeometry(1,24,12),glass);
+    lens.scale.set(7.6,7.6,.67);
+    lens.position.copy(rim.position);
+    lens.rotation.x = rim.rotation.x = -.51;
+    lens.userData.solid = leafGeo;
+    parent.add(lens);
+    arc(0,14,-10.55,7.43,.12,0,TAU,true).rotation.x = -.51;
+    arc(0,14,-11.4,8.6,.28,0,TAU).rotation.y = Math.PI/2;
+  } else if (index === 8) {
+    // Crown of inclined mirrors.
+    for (let i=0;i<19;i++) {
+      const a=TAU*i/19,r=radius*.76,h=8+13*Math.pow(.5+.5*Math.cos(a+.4),2);
+      const x=Math.cos(a)*r,z=Math.sin(a)*r;
+      wall.add(x,h*.25,z,3.4,h*.52,2.4,scheme.stone,0,-a);
+      rock.add(x,h*.68,z,3.4,h*.51,.94,scheme.edge,.34,-a,-.25);
+      light.add(x-.45*Math.sin(a),h*.73,z+.45*Math.cos(a),2.6,h*.31,.29,i%2===0?'#a2f7f4':'#bed4fa',.34,-a,-.25);
+    }
+  } else if (index === 9) {
+    // Vertebrae and broken ribs of a seed ferry.
+    for (let i=0;i<16;i++) {
+      const z=31-i*4.0,x=6.5*Math.sin(i*.16)+8,r=4+i*.29;
+      for (const side of [-1,1]) {
+        arc(x+side*1.8,r*.6,z,r,.60,side===1?-.41:1.9,i%4===0?1.22:1.65);
+        wall.add(x+side*3,.29,z,2.4,.53,2.7,scheme.edge,0,.15*side);
+        light.add(x+side*3,.6,z,.93,.08,1.26,scheme.glow);
+      }
+      rock.add(x+r*.8,r*1.65,z,1.8,.88,2.6,scheme.top);
+    }
+  } else if (index === 10) {
+    // A split crater rim with mineral veins. The approach from the west stays open.
+    for (let i=0;i<31;i++) {
+      const a=TAU*i/31;
+      if (a>2.62 && a<3.8) continue;
+      const r=radius*(.71+rng()*.2), h=3.6+rng()*8.4;
+      const x=Math.cos(a)*r,z=Math.sin(a)*r,w=2+rng()*4;
+      rock.add(x,h*.28,z,w,h,w*.9,scheme.stone,.23,a,.38);
+      rock.add(x*.91,h*.13,z*.91,.77,h*.84,1.24,scheme.petal,.25,a,-.38);
+      light.add(x*.88,h*.12,z*.88,.27,h*.54,.38,scheme.glow,.25,a,-.38);
+    }
+  } else if (index === 11) {
+    // Staggered ruined colonnade and shell canopy.
+    for (let i=0;i<9;i++) {
+      const z=22-i*5.8;
+      for (const side of [-1,1]) {
+        const x=side*(12.8+i*.3), h=i===2 && side===-1 ? 4 : 11.4+i*.32;
+        wall.add(x,.42,z,3.7,.8,3.7,scheme.stone);
+        shaft.add(x,h*.49,z,1.42,h,1.42,scheme.top,0,Math.PI/6,.08*side);
+        wall.add(x,h,z,3.0,.55,3.0,scheme.edge);
+        light.add(x,h*.86,z,1.56,.20,1.56,scheme.glow);
+      }
+    }
+    for (let i=0;i<7;i++) {
+      const a=(i-3)*.24;
+      const rib=arc(0,4,-26,10.1,.46,.19,Math.PI-.38);
+      rib.rotation.y=a;
+    }
+  }
+
+  rock.flush(parent,rockGeo,matte);
+  wall.flush(parent,slabGeo,matte);
+  shaft.flush(parent,stemGeo,matte);
+  light.flush(parent,leafGeo,lit);
 }
 
 function pollen() {
@@ -563,21 +716,30 @@ function pollen() {
 }
 
 export class World {
+  readonly solids = new SolidWorld();
   private sky=skyDome();
-  private water=waterSurface();
+  private water=waterSurface(islandDepths);
+  private shafts=underwaterShafts();
   private stream=waterfall();
   private dust=pollen();
-  private fog=new T.FogExp2('#9dbab0',.0088);
+  private fog=new T.FogExp2('#9dbab0',.0049);
   private ambient=new T.HemisphereLight('#e4f0d1','#435454',2.12);
   private sun=new T.DirectionalLight('#fff0be',2.45);
   private flowers: ReturnType<typeof restorationFlower>[] = [];
   private routes: T.Points<T.BufferGeometry,T.PointsMaterial>[] = [];
   private halo: T.Group;
-  private detail: ReturnType<typeof decorate>[] = [];
+
+  private detail: { group: T.Group; plants: T.Group; landmark: T.Group; setDetail: ReturnType<typeof decorate> }[] = [];
+  private boundary = boundary();
+
   private vanes: T.Group[] = [];
   private distant=new T.Group();
   private nearFog=new T.Color('#9dbab0');
-  private deepFog=new T.Color('#286265');
+  private deepFog=new T.Color('#16485e');
+  private upperLight=new T.Color('#e4f0d1');
+  private lowerLight=new T.Color('#82c4df');
+  private daylight=new T.Color('#fff0be');
+  private refractedLight=new T.Color('#96e2e9');
   private mist=new T.Group();
 
   constructor(scene: T.Scene) {
@@ -585,28 +747,36 @@ export class World {
     this.sun.position.set(-32,39,-48);
     const fill=new T.DirectionalLight('#9cd4ec',.55);
     fill.position.set(15,10,27);
-    scene.add(this.sky,this.sun,fill,this.ambient,this.water,this.dust,this.distant,this.mist);
+    scene.add(this.sky,this.sun,fill,this.ambient,this.water,this.shafts,this.dust,this.distant,this.mist,this.boundary);
     this.water.renderOrder=1;
     this.dust.renderOrder=2;
 
     const rng=random(1991);
-    const farRocks=new Stamps();
+    const farRocks=new Stamps(true);
     for(let i=0;i<35;i++){
       const a=(i/35)*TAU, r=87+rng()*109;
       const h=5+rng()*37;
-      farRocks.add(Math.cos(a)*r,h*.14-7,Math.sin(a)*r,6+rng()*19,h,5+rng()*20,'#56827b',.2,a,.18);
+      const x=Math.cos(a)*r, z=Math.sin(a)*r, width=6+rng()*19, depth=5+rng()*20;
+      if (sites.slice(4).some(s=>Math.hypot(s.x-x,s.z-z)<s.r+Math.max(width,depth)+3)) continue;
+      farRocks.add(x,h*.14-7,z,width,h,depth,'#56827b',.2,a,.18);
+    }
+    for (let i=0;i<58;i++) {
+      const a=(i+rng()*.58)*TAU/58, r=worldRadius+35+rng()*130;
+      const h=12+rng()*50;
+      farRocks.add(Math.cos(a)*r,-21+h*.39,Math.sin(a)*r,12+rng()*33,h,10+rng()*34,'#688a80',.23,a,.16);
     }
     farRocks.flush(this.distant,rockGeo,matte);
-    const seabed=new T.Mesh(new T.PlaneGeometry(345,345,21,21),new T.MeshStandardMaterial({color:'#335b60',roughness:1,flatShading:true}));
+    const seabed=new T.Mesh(new T.PlaneGeometry(1500,1500,64,64),new T.MeshStandardMaterial({color:'#335b60',roughness:1,flatShading:true}));
+    seabed.material.onBeforeCompile=addCaustics;
     const seabedVertices=seabed.geometry.attributes.position;
     for(let i=0;i<seabedVertices.count;i++){
       const x=seabedVertices.getX(i),z=-seabedVertices.getY(i);
-      const y=Math.min(-55,floor(x,z))-.12-rng()*1.45;
-      seabedVertices.setZ(i,y+55);
+      const y=Math.min(minAltitude,floor(x,z))-.12-rng()*1.45;
+      seabedVertices.setZ(i,y-minAltitude);
     }
     seabed.geometry.computeVertexNormals();
     seabed.rotation.x=-Math.PI/2;
-    seabed.position.y=-55;
+    seabed.position.y=minAltitude;
     scene.add(seabed);
 
     sites.forEach((s,i) => {
@@ -614,9 +784,13 @@ export class World {
       group.position.set(s.x,s.y,s.z);
       scene.add(group);
       const scheme=palette[i];
-      group.add(terrain(s.r,[14,28,16,17][i],scheme.top,scheme.edge,scheme.stone,53+i));
-      this.detail.push(decorate(group,i,s.r));
-      architecture(group,i);
+      const plants = new T.Group();
+      const landmark = new T.Group();
+      group.add(terrain(s.r,islandDepths[i],scheme.top,scheme.edge,scheme.stone,53+i),plants,landmark);
+      this.detail.push({ group, plants, landmark, setDetail: decorate(plants,i,s.r) });
+      if (i < 4) architecture(landmark,i);
+      else regionalLandmark(landmark,i,s.r);
+
       this.flowers.push(restorationFlower(group,i));
       if(i===1){
         this.stream.position.set(.2,-10.93,Math.sqrt(s.r*s.r-.2*.2)+.08);
@@ -654,6 +828,34 @@ export class World {
     nurseryHalo.rotation.set(.08,-.04,-.31);
     scene.add(nurseryHalo);
 
+    scene.updateMatrixWorld(true);
+    scene.traverse(object => {
+      if (!(object instanceof T.Mesh) || !object.userData.solid) return;
+      const geometry: T.BufferGeometry = object.userData.solid === true ? object.geometry : object.userData.solid;
+      if (object instanceof T.InstancedMesh) {
+        const matrix = new T.Matrix4();
+        for (let index = 0; index < object.count; index++) {
+          object.getMatrixAt(index, matrix);
+          this.solids.addConvex(geometry, matrix.premultiply(object.matrixWorld));
+        }
+      } else if (geometry instanceof T.TorusGeometry) {
+        const { radius, tube, arc } = geometry.parameters;
+        const segments = Math.ceil(arc / .13);
+        const halfStep = arc / (2 * segments);
+        const matrix = new T.Matrix4();
+        for (let index = 0; index < segments; index++) {
+          const angle = (2 * index + 1) * halfStep;
+          instanceDummy.position.set(radius * Math.cos(angle), radius * Math.sin(angle), 0);
+          instanceDummy.rotation.set(0, 0, angle);
+          instanceDummy.scale.set(2 * tube, 2 * (radius + tube) * Math.sin(halfStep), 2 * tube);
+          instanceDummy.updateMatrix();
+          this.solids.addConvex(slabGeo, matrix.multiplyMatrices(object.matrixWorld, instanceDummy.matrix));
+        }
+      } else {
+        this.solids.addConvex(geometry, object.matrixWorld);
+      }
+    });
+
     const ringMat=new T.MeshBasicMaterial({color:'#b8efdb',transparent:true,opacity:.32,depthWrite:false});
     const ringGeo=new T.TorusGeometry(1,.024,4,58);
     for(let i=0;i<4;i++){
@@ -665,24 +867,34 @@ export class World {
     }
   }
 
-  update(t: number, player: T.Vector3, restored: ReadonlySet<number>, ultra: boolean) {
-    this.detail.forEach((setDetail, i) => {
-      const site = sites[i];
-      setDetail(ultra && Math.hypot(player.x - site.x, player.y - site.y, player.z - site.z) < 38);
+  update(t: number, player: T.Vector3, restored: ReadonlySet<number>, ultra: boolean, title = false, camera: T.Vector3 = player) {
+    this.detail.forEach(({ group, plants, landmark, setDetail }, index) => {
+      const distance = player.distanceTo(group.position);
+      group.visible = distance < 425 && (!title || index < 4);
+      landmark.visible = distance < 320;
+      plants.visible = distance < (ultra ? 122 : 86);
+      setDetail(ultra && distance < 38);
     });
-    const below=T.MathUtils.smoothstep(-6-player.y,0,6);
+    const depth = title ? 0 : Math.max(0, waterLevel - camera.y);
+    const below = T.MathUtils.smoothstep(depth, 0, 1.8);
+    const abyss = T.MathUtils.smoothstep(depth, 7, 54);
     this.fog.color.copy(this.nearFog).lerp(this.deepFog,below);
-    this.fog.density=T.MathUtils.lerp(.0088,.020,below);
-    this.ambient.intensity=T.MathUtils.lerp(2.12,1.72,below);
-    this.sun.intensity=T.MathUtils.lerp(2.45,.91,below);
-    this.sky.position.copy(player);
+    this.fog.density=T.MathUtils.lerp(title ? .0088 : .0049,.023 + abyss*.011,below);
+    this.ambient.intensity=T.MathUtils.lerp(2.12,1.44 - abyss*.25,below);
+    this.ambient.color.copy(this.upperLight).lerp(this.lowerLight,below);
+    this.sun.intensity=T.MathUtils.lerp(2.45,1.23 - abyss*.77,below);
+    this.sun.color.copy(this.daylight).lerp(this.refractedLight,below);
+    this.sky.position.copy(camera);
     this.sky.material.uniforms.time.value=t;
     this.sky.material.uniforms.immersion.value=below;
     this.water.material.uniforms.time.value=t;
+    this.shafts.visible=below>.001;
+    this.shafts.material.uniforms.immersion.value=below;
     this.stream.material.uniforms.time.value=t;
     this.dust.material.uniforms.time.value=t;
     this.dust.material.uniforms.under.value=below;
-    this.dust.geometry.setDrawRange(0,ultra?Infinity:760);
+    this.dust.geometry.setDrawRange(0,title ? (ultra ? 920 : 760) : Infinity);
+    this.boundary.material.uniforms.time.value=t;
     this.halo.rotation.z=-.14+Math.sin(t*.19)*.027;
     this.vanes.forEach((vane,i) => { vane.rotation.z=t*(.73+i*.13)+i; });
     this.mist.children.forEach((obj,i) => {

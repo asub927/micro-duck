@@ -1,4 +1,4 @@
-import { sites, type Frame } from './map'
+import { availableSites, worldRadius, sites, type Frame } from './map'
 import './ui.css'
 
 const ring = `<svg viewBox="0 0 40 40" fill="none" aria-hidden="true"><path d="M14 6a15 15 0 1 0 19 7M24 5l4 5 6-1M18 14c6 3 8 9 2 14-5-3-7-9-2-14Z" stroke="currentColor" stroke-width="1.5"/></svg>`
@@ -21,6 +21,9 @@ export class UI {
   private readonly secondKeys: HTMLElement
   private readonly entries: HTMLElement[]
   private readonly dots: HTMLElement[]
+  private readonly chart: HTMLElement
+  private readonly locator: HTMLElement
+  private readonly chapter: HTMLElement
   private started = false
   private completed = false
 
@@ -51,19 +54,23 @@ export class UI {
           <div><div class="pollen-distance"></div><div class="pollen-target"></div><div class="pollen-elevation"></div></div>
         </div>
         <div class="pollen-tracker">
-          <div class="pollen-count"></div>
+          <div class="pollen-chapter"></div><div class="pollen-count"></div>
           <div class="pollen-dots" aria-hidden="true">${sites.map(() => ring).join('')}</div>
           <button class="pollen-journal-toggle" type="button" aria-expanded="false" aria-controls="pollen-journal">Field journal <kbd>J</kbd></button>
         </div>
         <div class="pollen-prompt" aria-live="polite"></div>
         <aside class="pollen-journal" id="pollen-journal" hidden>
           <div class="pollen-journal-head"><h2>Field journal</h2><button class="pollen-close" type="button" aria-label="Close field journal">×</button></div>
+          <div class="pollen-chart" aria-label="Map of the gardens">
+            ${sites.map((s,i) => `<span title="${s.name}" style="left:${50+s.x/worldRadius*50}%;top:${50+s.z/worldRadius*50}%">${i+1}</span>`).join('')}
+            <i title="You are here"></i>
+          </div>
           <ol>${sites.map(site => `<li><h3>${site.name}</h3><p data-entry></p></li>`).join('')}</ol>
         </aside>
         <div class="pollen-field-keys pollen-keys">${soloKeys}<div class="pollen-second-keys" hidden><b>P2</b> ${pairKeys}</div></div>
       </section>
       <section class="pollen-ending" aria-labelledby="pollen-end" hidden>
-        <div>${ring}<h2 id="pollen-end">Back to the sun</h2><p>Four gardens bloom again.</p>
+        <div>${ring}<h2 id="pollen-end">Back to the sun</h2><p>All twelve gardens bloom again.</p>
         <button class="pollen-launch pollen-continue" type="button">Keep exploring <span aria-hidden="true">↗</span></button></div>
       </section>`
 
@@ -74,6 +81,9 @@ export class UI {
     this.ending = select('.pollen-ending')
     this.launch = select('.pollen-launch')
     this.journalToggle = select('.pollen-journal-toggle')
+    this.chart = select('.pollen-chart')
+    this.locator = select('.pollen-chart i')
+    this.chapter = select('.pollen-chapter')
     this.status = select('.pollen-count')
     this.target = select('.pollen-target')
     this.distance = select('.pollen-distance')
@@ -137,22 +147,34 @@ export class UI {
 
   update(frame: Frame) {
     if (!this.started) return
+    const count = frame.restored.size
+    const chapter = count < 4 ? 'I · The Valley' : count < 8 ? 'II · The Tide Atlas' : 'III · The Sky Engine'
+    if (this.chapter.textContent !== chapter) this.chapter.textContent = chapter
+    if (!this.journal.hidden) {
+      this.locator.style.left = (50 + frame.x / worldRadius * 50) + '%'
+      this.locator.style.top = (50 + frame.z / worldRadius * 50) + '%'
+      for (let i=0; i<sites.length; i++) {
+        this.chart.children[i].classList.toggle('is-restored', frame.restored.has(i))
+        this.chart.children[i].classList.toggle('is-target', i === frame.target)
+      }
+    }
     const returning = frame.restored.size === sites.length
     const site = sites[frame.target]
     const atGoal = frame.complete || !site
     this.target.textContent = atGoal ? 'Expedition complete' : site.name
     this.distance.textContent = atGoal ? 'Gardens restored' : `${returning ? 'Return' : 'Restore'} · ${Math.round(frame.distance)} m`
-    const height = atGoal ? 0 : Math.round(site.y - frame.y)
+    const height = atGoal ? 0 : Math.round(frame.goalY - frame.y)
     this.elevation.hidden = !height
     this.elevation.textContent = height > 0 ? `↑ ${height} m higher` : `↓ ${-height} m below`
     this.arrow.style.transform = `rotate(${frame.bearing}rad)`
     this.status.textContent = `${frame.restored.size} / ${sites.length} restored`
-    const prompt = frame.message || (frame.inRange && !atGoal ? (frame.coop ? 'Pulse with E or ,' : 'Press E to pulse') : '')
+    const prompt = frame.message || frame.action || (frame.inRange && !atGoal ? (frame.coop ? 'Pulse with E or ,' : 'Press E to pulse') : '')
     if (this.prompt.textContent !== prompt) this.prompt.textContent = prompt
     this.prompt.hidden = !prompt
+    const available = availableSites(frame.restored)
     this.entries.forEach((entry, index) => {
       const restored = frame.restored.has(index)
-      const copy = restored ? sites[index].lore : 'Awaiting restoration'
+      const copy = restored ? sites[index].lore : available.includes(index) ? 'Signal active' : 'Unlocks in chapter ' + (index < 4 ? 'I' : index < 8 ? 'II' : 'III')
       if (entry.textContent !== copy) entry.textContent = copy
       this.dots[index].classList.toggle('is-restored', restored)
     })

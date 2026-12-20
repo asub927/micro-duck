@@ -1,12 +1,14 @@
+/// <reference types="vite/client" />
+import { Wake } from './Wake';
 import { SkyWhale } from './SkyWhale';
 import * as THREE from 'three';
 import { AudioEngine } from '../game/AudioEngine';
 import { Flyer, waterLevel } from './Flight';
-import { floor, sites, type Frame } from './map';
+import { floor, sites, sceneNames, availableSites, worldRadius, maxAltitude, minAltitude, type Frame } from './map';
 import { UI } from './UI';
 import { World } from './World';
 
-const sceneNames = ['nursery', 'orchard', 'reef', 'archive'];
+import { Trials } from './Trials';
 const storageKey = 'microduck.pollen.progress.v1';
 const flightCodes = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ShiftLeft', 'ControlLeft', 'KeyE',
@@ -18,9 +20,9 @@ const readProgress = () => {
     const restored = new Set<number>(Array.isArray(data.restored)
       ? data.restored.filter((site: unknown) => Number.isInteger(site) && Number(site) >= 0 && Number(site) < sites.length)
       : []);
-    return { restored, complete: data.complete === true && restored.size === sites.length };
+    return { restored, solved: Array.isArray(data.solved) ? data.solved.filter((i: number) => Number.isInteger(i) && i >= 4 && i < sites.length) : [], complete: data.complete === true && restored.size === sites.length };
   } catch {
-    return { restored: new Set<number>(), complete: false };
+    return { restored: new Set<number>(), solved: [], complete: false };
   }
 };
 
@@ -63,10 +65,12 @@ class Pulse {
 export class Game {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
-  private readonly camera = new THREE.PerspectiveCamera(49, 1, 0.15, 380);
+  private readonly camera = new THREE.PerspectiveCamera(49, 1, 0.15, 820);
   private readonly world = new World(this.scene);
+  private readonly trials = new Trials(this.scene);
   private readonly whale = new SkyWhale(this.scene);
-  private readonly players = [new Flyer(this.scene, 0), new Flyer(this.scene, 1)];
+  private readonly players = [new Flyer(this.scene, 0, this.world.solids), new Flyer(this.scene, 1, this.world.solids)];
+  private readonly wakes = [new Wake(this.scene), new Wake(this.scene)];
   private readonly pulses = [new Pulse(this.scene), new Pulse(this.scene)];
   private readonly audio = new AudioEngine();
   private readonly ui: UI;
@@ -77,7 +81,7 @@ export class Game {
   private readonly gaze = new THREE.Vector3();
   private readonly cameraProbe = new THREE.Vector3();
   private readonly frame: Frame = {
-    x: 0, y: 0, z: 7, target: 0, distance: 7, bearing: 0, restored: this.progress.restored,
+    x: 0, y: 0, z: 7, target: 0, action: '', goalY: 0, distance: 7, bearing: 0, restored: this.progress.restored,
     complete: this.progress.complete, coop: false, ultra: false, message: '', inRange: false,
   };
   private title = true;
@@ -88,12 +92,12 @@ export class Game {
   private elapsed = 0;
   private last = 0;
   private notice = 0;
-  private step = 0;
   private ambient = 0;
   private qualityClock = 0;
   private averageFrame = 16.7;
   private scale = 1;
   private gustCooldown = 0;
+  private divePitch = 0;
   private cameraReady = false;
 
   constructor(private readonly canvas: HTMLCanvasElement, root: HTMLElement) {
@@ -103,21 +107,25 @@ export class Game {
     this.players[0].place(2.4, floor(2.4, 8) + 0.06, 8);
     this.players[1].duck.root.visible = false;
     this.ui = new UI(root, (coop, ultra, fresh) => this.start(coop, ultra, fresh));
+    for (const index of this.progress.solved) this.trials.solved.add(index);
     this.bindControls();
     this.resize();
     const query = new URLSearchParams(location.search);
     const inspect = {
       scene: (name: string) => this.goToScene(name),
       state: () => ({
-        ...this.frame, restored: [...this.progress.restored], title: this.title,
+        ...this.frame, goal: this.trials.goal(this.frame.target), solved: [...this.trials.solved], restored: [...this.progress.restored], title: this.title,
+        cameraY: this.camera.position.y,
+        wings: this.players[0].duck.root.getObjectByName('flight-wings')?.visible,
+        grounded: this.players[0].grounded,
         fps: Math.round(1000 / this.averageFrame),
         triangles: this.renderer.info.render.triangles,
         drawCalls: this.renderer.info.render.calls,
         players: this.players.slice(0, this.frame.coop ? 2 : 1).map(({ position }) => position.toArray()),
       }),
     };
-    Object.assign(window, { __pollen: inspect });
-    if (query.has('scene')) this.goToScene(query.get('scene') ?? '');
+    if (import.meta.env.DEV) Object.assign(window, { __pollen: inspect });
+    if (import.meta.env.DEV && query.has('scene')) this.goToScene(query.get('scene') ?? '');
     requestAnimationFrame(this.tick);
   }
 
@@ -125,6 +133,7 @@ export class Game {
     this.audio.unlock();
     if (fresh) {
       this.progress.restored.clear();
+      this.trials.solved.clear();
       this.progress.complete = false;
       this.frame.complete = false;
       try {
@@ -141,7 +150,7 @@ export class Game {
       this.players[0].heading = Math.PI;
       this.players[1].place(1.6, 0.06, 7.3);
       this.cameraReady = false;
-      this.announce(this.progress.restored.has(0)
+      this.announce(this.progress.complete ? 'All twelve gardens are awake.' : this.progress.restored.has(0)
         ? 'Follow the signal to the next garden.'
         : 'Pulse near the flower to wake the nursery.', 6);
     }
@@ -151,12 +160,12 @@ export class Game {
 
   private goToScene(name: string) {
     const index = sceneNames.indexOf(name.toLowerCase());
-    if (index < 0) return false;
+    if (index < 0 && name !== 'coast') return false;
     if (this.title) {
       this.ui.enter();
       this.start(false, false);
     }
-    const site = sites[index];
+    const site = name === 'coast' ? {x:-28, y:5, z:17} : sites[index];
     this.players[0].place(site.x, site.y + 0.06, site.z + 7);
     this.players[1].place(site.x + 1.6, site.y + 0.06, site.z + 7);
     this.players.forEach(player => { player.heading = Math.PI; });
@@ -175,9 +184,9 @@ export class Game {
       if (event.repeat) return;
       if (event.code === 'KeyR' && this.frame.coop) {
         const { x, y, z } = this.players[0].position;
-        const side = x > 110 ? -1.6 : 1.6;
-        const offset = floor(x + side, z) <= y ? side : 0;
-        this.players[1].place(x + offset, y + (offset ? 0 : 1.6), z);
+        const side = x > 0 ? -1.6 : 1.6;
+        const offset = floor(x + side, z) <= y && Math.hypot(x + side, z) <= worldRadius ? side : 0;
+        this.players[1].place(x + offset, Math.min(maxAltitude, y + (offset ? 0 : 1.6)), z);
         this.cameraReady = false;
         this.announce('Flying together again.', 2);
       }
@@ -225,15 +234,25 @@ export class Game {
     return Math.hypot(player.position.x - site.x, player.position.y - site.y, player.position.z - site.z);
   }
 
-  private validTargets() {
-    const { restored, complete } = this.progress;
-    if (complete || !restored.has(0) || restored.size === sites.length) return [0];
-    return [1, 2, 3].filter(index => !restored.has(index));
+  private nearestTarget(player: Flyer) {
+    return availableSites(this.progress.restored).reduce((best, candidate) =>
+      this.siteDistance(candidate, player) < this.siteDistance(best, player) ? candidate : best);
   }
 
-  private nearestTarget(player: Flyer) {
-    return this.validTargets().reduce((best, candidate) =>
-      this.siteDistance(candidate, player) < this.siteDistance(best, player) ? candidate : best);
+  private save() {
+    try {
+      localStorage.setItem(storageKey, JSON.stringify({
+        restored: [...this.progress.restored], complete: this.progress.complete, solved: [...this.trials.solved],
+      }));
+    } catch {
+      // Flight and progression remain available when storage is disabled.
+    }
+  }
+
+  private finishTrial() {
+    this.audio.playGoalFanfare();
+    this.announce('Trial complete. Pulse the central flower.', 3);
+    this.save();
   }
 
   private pulse(playerIndex: number) {
@@ -241,6 +260,13 @@ export class Game {
     const index = this.nearestTarget(player);
     const { restored, complete } = this.progress;
     this.audio.playLidarPing();
+    if (this.trials.goal(index)) {
+      this.pulses[playerIndex].emit(player.position, 0x95ebec, 8);
+      const response = this.trials.pulse(index, player);
+      if (this.trials.solved.has(index)) this.finishTrial();
+      else this.announce(response, 1.8);
+      return;
+    }
     if (complete || this.siteDistance(index, player) > 8.5) {
       this.pulses[playerIndex].emit(player.position, 0x95ebec, 12);
       if (!complete) this.announce(`Signal points toward ${sites[index].name}.`, 2.3);
@@ -256,14 +282,12 @@ export class Game {
       restored.add(index);
       this.audio.playNFCScan();
       if (index === 0) this.announce('Nursery awake. Three gardens are calling.');
+      else if (restored.size === 4) this.announce('Chapter II · The Tide Atlas. Four new signals beyond the valley.', 6);
+      else if (restored.size === 8) this.announce('Chapter III · The Sky Engine. Follow the outer beacons.', 6);
       else if (restored.size === sites.length) this.announce('All pollen gathered. Return to the Golden Nursery.', 7);
       else this.announce(`${sites[index].name} restored. ${sites.length - restored.size} to go.`, 4.5);
     }
-    try {
-      localStorage.setItem(storageKey, JSON.stringify({ restored: [...restored], complete: this.progress.complete }));
-    } catch {
-      // Flight and progression remain available when storage is disabled.
-    }
+    this.save();
   }
 
   private updateCamera(dt: number) {
@@ -280,10 +304,13 @@ export class Game {
       this.center.copy(first);
       const split = this.frame.coop ? first.distanceTo(this.players[1].position) : 0;
       if (this.frame.coop) this.center.lerp(this.players[1].position, 0.5);
-      const distance = this.zoom + Math.min(26, split * 0.75);
-      const horizontal = Math.cos(this.pitch) * distance;
+      const distance = this.zoom + Math.min(42, split * 0.85);
+      const v = this.players[0].velocity;
+      this.divePitch = THREE.MathUtils.damp(this.divePitch, THREE.MathUtils.clamp(-v.y * .031, -.25, .31), 5, dt);
+      const angle = THREE.MathUtils.clamp(this.pitch + this.divePitch, -.44, 1.2);
+      const horizontal = Math.cos(angle) * distance;
       this.gaze.copy(this.center).add(new THREE.Vector3(0, 0.75, 0));
-      this.eye.set(Math.sin(this.yaw) * horizontal, 0.9 + Math.sin(this.pitch) * distance, Math.cos(this.yaw) * horizontal);
+      this.eye.set(Math.sin(this.yaw) * horizontal, 0.9 + Math.sin(angle) * distance, Math.cos(this.yaw) * horizontal);
       this.eye.add(this.gaze);
       for (let fraction = 0.15; fraction <= 1; fraction += 0.05) {
         this.cameraProbe.copy(this.gaze).lerp(this.eye, fraction);
@@ -292,8 +319,11 @@ export class Game {
           break;
         }
       }
-      if (this.center.y < waterLevel - 0.5) this.eye.y = Math.min(this.eye.y, waterLevel - 0.22);
-      this.camera.fov = 49 + Math.min(10, this.players[0].velocity.length() * 0.38);
+      // Follow the head across the surface without snapping to a fixed depth.
+      const immersion = THREE.MathUtils.smoothstep(waterLevel - this.center.y, .55, 2.4);
+      this.eye.y = THREE.MathUtils.lerp(this.eye.y, Math.min(this.eye.y, this.center.y + 1.55), immersion);
+      this.world.solids.clipCamera(this.gaze, this.eye);
+      this.camera.fov = THREE.MathUtils.damp(this.camera.fov, 49 + Math.min(11, v.length() * .52), 5, dt);
     }
     if (!this.cameraReady) {
       this.camera.position.copy(this.eye);
@@ -304,6 +334,7 @@ export class Game {
         this.camera.position.copy(this.eye);
       }
     }
+    if (!this.title) this.world.solids.clipCamera(this.gaze, this.camera.position);
     this.camera.lookAt(this.gaze);
     this.camera.updateProjectionMatrix();
   }
@@ -327,7 +358,11 @@ export class Game {
       const underwater = player.position.y < waterLevel;
       player.update(dt, this.keys, this.yaw, this.elapsed);
       if (this.frame.coop) this.players[1].update(dt, this.keys, this.yaw, this.elapsed);
-      if (underwater !== (player.position.y < waterLevel)) this.audio.playFootstep('water', 1.7);
+      for (let i=0; i<(this.frame.coop ? 2 : 1); i++) {
+        const duck = this.players[i];
+        if (this.wakes[i].update(dt, duck)) this.audio.splash(Math.abs(duck.velocity.y));
+      }
+      this.audio.travel(player.velocity.length(), player.position.y < waterLevel - .75, player.grounded);
       this.gustCooldown -= dt;
       const orchard = sites[1];
       const orchardRadius = Math.hypot(player.position.x - orchard.x, player.position.z - orchard.z);
@@ -340,10 +375,8 @@ export class Game {
         this.audio.playChime(293.66);
         this.announce('Orchard gust', 2.4);
       }
-      this.step -= dt;
-      if (this.step <= 0 && player.grounded && player.velocity.lengthSq() > 3) {
+      if (player.stepLanded) {
         this.audio.playFootstep(underwater ? 'water' : 'grass', 0.55);
-        this.step = 0.25;
       }
       this.ambient -= dt;
       if (this.ambient <= 0) {
@@ -351,23 +384,33 @@ export class Game {
         this.audio.playChime(frequencies[Math.floor(this.elapsed / 4) % frequencies.length]);
         this.ambient = 6 + Math.sin(this.elapsed) * 2;
       }
-      if (this.notice <= 0 && this.keys.has('ShiftLeft') && player.grounded) {
-        this.announce('Fly past the edge of the garden to dive.', 2);
-      }
+      const before = this.trials.solved.size;
+      this.trials.update(dt, availableSites(this.progress.restored), this.frame.coop ? this.players : [player]);
+      if (this.trials.solved.size > before) this.finishTrial();
       this.notice -= dt;
       if (this.notice <= 0) this.frame.message = '';
     }
     for (const pulse of this.pulses) pulse.update(dt);
     this.updateCamera(dt);
     this.whale.update(this.elapsed);
-    this.world.update(this.elapsed, player.position, this.progress.restored, this.frame.ultra);
+    this.world.update(this.elapsed, player.position, this.progress.restored, this.frame.ultra, this.title, this.camera.position);
     const target = this.nearestTarget(player);
-    const site = sites[target];
+    const goal = this.trials.goal(target);
+    const site = goal ?? sites[target];
+    this.frame.goalY = site.y;
+    this.frame.action = goal?.action ?? '';
     this.frame.target = target;
     this.frame.x = player.position.x;
     this.frame.y = player.position.y;
     this.frame.z = player.position.z;
-    this.frame.distance = this.siteDistance(target, player);
+    const { x, y, z } = player.position;
+    if (Math.hypot(x,z) > worldRadius - 3 || y > maxAltitude - 1 || y < minAltitude + 1) {
+      this.frame.action = 'World boundary · Turn back toward the gardens';
+    } else if (player.grounded && (this.keys.has('ShiftLeft') ||
+      sites.some(s => Math.abs(y - s.y) < .2 && Math.abs(Math.hypot(x-s.x,z-s.z) - s.r) < 1.5))) {
+      this.frame.action = 'Hold Space to lift off before crossing the edge';
+    }
+    this.frame.distance = Math.hypot(site.x - x, site.y - y, site.z - z);
     this.frame.inRange = this.frame.distance <= 8.5;
     const heading = Math.atan2(site.x - player.position.x, player.position.z - site.z) + this.yaw;
     this.frame.bearing = Math.atan2(Math.sin(heading), Math.cos(heading));

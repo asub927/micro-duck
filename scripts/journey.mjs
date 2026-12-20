@@ -12,7 +12,7 @@ const browser = await chromium.launch({
 })
 const errors = []
 try {
-  const page = await browser.newPage({ viewport: { width: 960, height: 600 } })
+  const page = await browser.newPage({ viewport: { width: 800, height: 500, }, deviceScaleFactor: 0.65 })
   page.on('pageerror', err => errors.push(err.message))
   page.on('console', msg => {
     if (msg.type() === 'error' && /WebGL|THREE|shader/i.test(msg.text())) errors.push(msg.text())
@@ -22,7 +22,7 @@ try {
     console.log(name); if (shots) await page.screenshot({ path: `${shots}/${name}.jpg`, quality: 90 })
   }
   const count = async n => {
-    await page.locator('.pollen-count').filter({ hasText: `${n} / 4` }).waitFor({ timeout: 5000 })
+    await page.locator('.pollen-count').filter({ hasText: `${n} / 12` }).waitFor({ timeout: 15000 })
   }
   await page.goto(url)
   await launch.waitFor()
@@ -39,9 +39,10 @@ try {
   await page.locator('#pollen-journal').waitFor()
   await page.keyboard.press('Escape')
   await page.reload()
-  await launch.click()
+  await launch.waitFor()
+  await page.keyboard.press('Enter')
   await count(1)
-  for (const [name, n] of [['orchard', 2], ['reef', 3], ['archive', 4], ['nursery', 4]]) {
+  for (const [name, n] of [['orchard', 2], ['reef', 3], ['archive', 4]]) {
     await page.evaluate(scene => window.__pollen.scene(scene), name)
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
     console.log(name, await page.evaluate(() => window.__pollen.state()))
@@ -49,13 +50,42 @@ try {
     await page.keyboard.press('e')
     await count(n)
   }
-  await page.getByRole('button', { name: /Keep exploring/ }).click({ timeout: 5000 })
+  // Check that the original ending now opens chapter two, even with an old completed save.
+  const resume = async (restored, solved, complete = false) => {
+    await page.evaluate(data => localStorage.setItem('microduck.pollen.progress.v1', JSON.stringify(data)),
+      { restored, solved, complete })
+    await page.reload()
+    await launch.waitFor()
+    await page.keyboard.press('Enter')
+    await count(restored.length)
+  }
+  await resume([0, 1, 2, 3], [], true)
+  await page.evaluate(() => window.__pollen.scene('spires'))
+  await page.waitForFunction(() => window.__pollen.state().target === 4)
+  await page.keyboard.press('e')
+  await count(4)
+  assert.match((await page.evaluate(() => window.__pollen.state())).goal.action, /hoop/)
+  await shot('spires')
+  await page.keyboard.press('j')
+  await page.locator('.pollen-chart').waitFor()
+  await shot('chart')
+  await page.keyboard.press('Escape')
+  // Trial mechanics run independently in Trials.test.ts. Resume at the final flower.
+  await resume(Array.from({ length: 11 }, (_, i) => i), [4,5,6,7,8,9,10,11])
+  await page.evaluate(() => window.__pollen.scene('palace'))
+  await page.waitForFunction(() => window.__pollen.state().inRange)
+  await shot('palace')
+  await page.keyboard.press('e')
+  await count(12)
+  await page.evaluate(() => window.__pollen.scene('nursery'))
+  await page.keyboard.press('e')
+  await page.getByRole('button', { name: /Keep exploring/ }).click({ timeout: 15000 })
   await shot('ending')
   await page.reload()
   await page.getByLabel(/Start fresh/i).check()
   await page.getByLabel('Local co-op').check()
   await page.getByLabel('Ultra detail').check()
-  await launch.click()
+  await launch.press('Enter')
   await page.locator('.pollen-second-keys').waitFor()
   await count(0)
   await page.keyboard.press(',')
