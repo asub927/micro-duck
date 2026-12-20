@@ -176,3 +176,58 @@
   .pollen-dots { display: none; }
   .pollen-chapter { font-size: 16px; }
 }
+
+/* The cover keeps the moving scene clear to the right of the lettering. */
+.pollen-title {
+  padding-block: clamp(18px, 5vh, 60px);
+  background: linear-gradient(0deg, #051622ee, transparent 21%),
+    linear-gradient(90deg, #071a29ef, #0b2132a3 32%, transparent 63%);
+}
+.pollen-intro h1 { font-size: min(11vw, 18vh, 185px); }
+.pollen-intro h1 em { color: #ffda86; }
+.pollen-ui .pollen-launch {
+  background: #ffdc8d;
+  border-radius: 30px;
+  padding: 15px 24px;
+  font-size: 15px;
+}
+.pollen-launch span { transition: transform .28s ease-out; }
+.pollen-launch:hover span { transform: translateX(5px); }
+.pollen-options input {
+  appearance: none;
+  border: 1px solid #fff2d994;
+  border-radius: 4px;
+  background: #071a2955;
+  cursor: pointer;
+}
+.pollen-options input:checked { background: #ffdc8d; box-shadow: inset 0 0 0 3px #122939; }
+.pollen-objective, .pollen-tracker, .pollen-journal, .pollen-field-keys, .pollen-prompt {
+  background: #081e2be8;
+  border-color: #ffdb8f61;
+  border-radius: 14px;
+}
+.pollen-prompt { border-radius: 24px; padding: 12px 20px; }
+@media (prefers-reduced-motion: no-preference) {
+  .pollen-intro h1 { animation: ink .5s ease-out both; }
+  .pollen-intro h1 em { animation: ink .55s .14s ease-out both; }
+  .pollen-hud { animation: ink .38s ease-out; }
+  @keyframes ink { from { opacity: .1; filter: blur(6px); } }
+}
+@media (max-height: 570px) {
+  .pollen-title { padding-block: 10px; }
+  .pollen-intro { padding-block: 6px; }
+  .pollen-intro h1 { font-size: min(10vw, 14vh); }
+  .pollen-ui .pollen-launch { padding-block: 10px; }
+}
+@media (max-aspect-ratio: 9/10) {
+  .pollen-title {
+    background: linear-gradient(#081929f5, #071a29b5 36%, transparent 57%, transparent 78%, #041522fa);
+    padding: 3vh 5vw;
+  }
+  .pollen-intro { align-self: start; padding-top: 3vh; }
+  .pollen-intro h1 { font-size: min(19vw, 9vh); }
+  .pollen-intro p { margin: 2vh 0; font-size: 14px; }
+  .pollen-options { gap: 6px 12px; }
+  .pollen-footer { gap: 4px; padding-top: 6px; }
+  .pollen-footer .pollen-keys span { display: none; }
+}

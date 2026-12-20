@@ -35,9 +35,9 @@ export class UI {
         <header class="pollen-brand">${ring}<span>MICRODUCK<span class="pollen-brand-sub">A FIELD EXPEDITION</span></span></header>
         <main class="pollen-intro">
           <h1 id="pollen-name">The Last <em>Pollinator</em></h1>
-          <p>Carry the gardens back to the sun.</p>
+          <p>Wake twelve sleeping gardens with a pulse.</p>
           <div class="pollen-launch-row">
-            <button class="pollen-launch" type="button">Begin expedition <span aria-hidden="true">↗</span></button>
+            <button class="pollen-launch" type="button">Begin expedition <span aria-hidden="true">→</span></button>
             <span class="pollen-enter"><kbd>Enter</kbd></span>
           </div>
           <div class="pollen-options">

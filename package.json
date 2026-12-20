@@ -11,7 +11,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "generate:world": "node scripts/generate-nanobanana-world.mjs",
-    "test:journey": "node scripts/journey.mjs"
+    "test:journey": "node scripts/journey.mjs",
+    "build:gardens": "node hyperframes/build.mjs"
   },
   "dependencies": {
     "three": "^0.175.0"
@@ -19,6 +20,7 @@
   "devDependencies": {
     "@google/genai": "^3.8.0",
     "@types/three": "^0.175.0",
+    "gsap": "^3.15.1",
     "jsdom": "^26.0.0",
     "playwright": "^1.66.1",
     "typescript": "^5.7.3",

@@ -40,3 +40,9 @@ Hold Space to unfold the wings and climb. Steer to bank, release the climb key t
 Solid scenery blocks the duck’s body. Approach a flower from the side, steer around tree trunks and use the openings between columns and ribs. The camera shortens its follow distance near solid objects. Leaves, petals and visual effects remain passable.
 
 With the development server running, use `node scripts/traversal.mjs` to check takeoff, ocean entry and resurfacing. The script accepts the same environment variables as the journey test.
+
+## Garden motion preview
+
+Run `npm run build:gardens` and open `/hyperframes/preview.html` on the Vite dev server. Select a garden, pause, or scrub the 72-second tour. Each six-second shot shows the flower waking at second two. Rebuild the preview after changing the world code.
+
+The HyperFrames composition in `hyperframes/dist` uses the same Three.js world as the game. The preview drives it from a paused GSAP timeline or an `hf-seek` event. During play the game clock drives the wildlife, ground light and pollen currents, and a successful pulse triggers the bloom. Previewing doesn't read or write game saves.

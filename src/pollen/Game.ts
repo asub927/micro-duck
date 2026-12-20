@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import { Fireflies } from './Fireflies';
 import { Wake } from './Wake';
 import { SkyWhale } from './SkyWhale';
 import * as THREE from 'three';
@@ -37,7 +38,7 @@ class Pulse {
   private range = 14;
 
   constructor(scene: THREE.Scene) {
-    const ring = new THREE.RingGeometry(0.966, 1, 72);
+    const ring = new THREE.RingGeometry(0.986, 1, 96, 1, .16, Math.PI * 1.88);
     const horizontal = new THREE.Mesh(ring, this.material);
     horizontal.rotation.x = -Math.PI / 2;
     this.group.add(horizontal, new THREE.Mesh(ring, this.material));
@@ -59,13 +60,14 @@ class Pulse {
     if (!this.group.visible) return;
     const progress = this.age / 1.08;
     this.group.scale.setScalar(0.5 + this.range * progress);
-    this.material.opacity = (1 - progress) ** 1.5 * 0.9;
+    this.material.opacity = (1 - progress) ** 1.5 * 0.68;
   }
 }
 
 export class Game {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
+  private readonly flock = new Fireflies(this.scene);
   private readonly camera = new THREE.PerspectiveCamera(49, 1, 0.15, 820);
   private readonly world = new World(this.scene);
   private readonly trials = new Trials(this.scene);
@@ -153,7 +155,7 @@ export class Game {
       this.cameraReady = false;
       this.announce(this.progress.complete ? 'All twelve gardens are awake.' : this.progress.restored.has(0)
         ? 'Follow the signal to the next garden.'
-        : 'Pulse near the flower to wake the nursery.', 6);
+        : 'Press E to wake the nursery flower.', 6);
     }
     this.title = false;
     this.resize();
@@ -284,6 +286,8 @@ export class Game {
       return;
     }
     this.pulses[playerIndex].emit(player.position, 0xffd072, 23);
+    this.world.bloom(index, this.elapsed);
+    this.flock.bloom(index, this.elapsed);
     if (restored.size === sites.length) {
       this.progress.complete = true;
       this.frame.complete = true;
@@ -305,8 +309,8 @@ export class Game {
       this.players[0].pose(dt, this.elapsed, true);
       const sway = Math.sin(this.elapsed * 0.27) * 0.22;
       const narrow = this.camera.aspect < 0.9;
-      this.eye.set(first.x + 0.75 + sway, first.y + 1.25, first.z + (narrow ? 4.5 : 3.45));
-      this.gaze.set(first.x - (narrow ? 0.35 : 1.32), first.y + (narrow ? 1.9 : 1.19), first.z - 1);
+      this.eye.set(first.x + 0.75 + sway, first.y + .94, first.z + (narrow ? 6.4 : 4.15));
+      this.gaze.set(first.x - (narrow ? 0 : this.camera.aspect * .93), first.y + (narrow ? 2.16 : 1.08), first.z - 1);
       this.camera.fov = 48;
     } else {
       this.center.copy(first);
@@ -400,6 +404,7 @@ export class Game {
     }
     for (const pulse of this.pulses) pulse.update(dt);
     this.updateCamera(dt);
+    this.flock.update(this.elapsed, player.position, this.title);
     this.whale.update(this.elapsed);
     this.world.update(this.elapsed, player.position, this.progress.restored, this.frame.ultra, this.title, this.camera.position);
     const target = this.nearestTarget(player);

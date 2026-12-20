@@ -1,3 +1,4 @@
+import { GardenMotion, pollenCurrent, rootLight } from './GardenMotion';
 import * as T from 'three';
 import { addCaustics, underwaterShafts, waterSurface } from './Ocean';
 import { waterLevel } from './Flight';
@@ -88,17 +89,21 @@ function skyDome() {
         vec3 sun=normalize(vec3(-.37,.24,-1.));
         float l=max(dot(d,sun),0.);
         float h=max(d.y,0.);
-        vec3 top=vec3(.072,.26,.43), horizon=vec3(.67,.73,.65);
-        vec3 color=mix(horizon,top,smoothstep(-.035,.66,d.y));
-        color=mix(color,vec3(.81,.57,.34),pow(l,8.)*.66);
-        color+=vec3(.55,.26,.08)*pow(l,34.);
+        vec3 top=vec3(.006,.025,.092), horizon=vec3(.34,.29,.24);
+        vec3 color=mix(horizon,top,smoothstep(-.035,.39,d.y));
+        color=mix(color,vec3(.47,.135,.055),pow(l,12.)*.54);
+        color+=vec3(.87,.31,.065)*pow(l,120.);
         float disk=smoothstep(.9978,.99835,l);
         color=mix(color,vec3(1.,.87,.61)*1.25,disk);
         vec2 uv=d.xz/(max(h,.018)+.13)*vec2(.74,1.55)+vec2(time*.003,.5);
         float n=fbm(uv+vec2(fbm(uv*.54)*1.1,0.));
         float cl=smoothstep(.49,.73,n)*smoothstep(-.03,.12,d.y)*(1.-smoothstep(.64,.98,d.y));
-        vec3 cloud=mix(vec3(.43,.52,.49),vec3(1.,.76,.52),pow(l,5.));
+        vec3 cloud=mix(vec3(.07,.14,.19),vec3(.8,.3,.13),pow(l,5.));
         color=mix(color,cloud*mix(.84,1.23,smoothstep(.49,.68,n)),cl*.83);
+        vec2 sky=d.xz/(1.+h)*152.;
+        float seed=hash(floor(sky));
+        float star=1.-smoothstep(.01,.14,length(fract(sky)-.5));
+        color+=vec3(1.,.88,.58)*star*step(.93,seed)*smoothstep(.09,.32,h)*(.7+.3*sin(time+seed*673.));
         vec3 submerged=mix(vec3(.005,.026,.069),vec3(.013,.086,.14),smoothstep(-.64,.27,d.y));
         float rays=pow(.5+.5*sin(d.x*19.+d.z*9.+fbm(d.xz*4.+time*.04)*3.),5.);
         submerged+=vec3(.026,.083,.095)*rays*smoothstep(-.35,.65,d.y);
@@ -699,14 +704,14 @@ function pollen() {
         vec4 mv=modelViewMatrix*vec4(p,1.);
         gl_Position=projectionMatrix*mv;
         opacity=(.27+.63*pow(.5+.5*sin(time*1.9+phase*87.),2.))*clamp(1.+mv.z/125.,0.,1.);
-        gl_PointSize=clamp((30.+phase*27.)/max(-mv.z,.1),1.25,13.0);
+        gl_PointSize=clamp((56.+phase*65.)/max(-mv.z,.1),1.8,24.0);
       }`,
     fragmentShader:`
       uniform float under;
       varying float opacity;
       void main(){
         float d=length(gl_PointCoord-.5)*2.;
-        float a=exp(-d*d*4.)*(1.-smoothstep(.69,1.,d));
+        float a=(.55*exp(-d*d*4.)+exp(-d*d*42.))*(1.-smoothstep(.69,1.,d));
         vec3 col=mix(vec3(1.,.68,.21),vec3(.38,1.,.88),under);
         gl_FragColor=vec4(col,a*opacity);
         #include <colorspace_fragment>
@@ -717,16 +722,25 @@ function pollen() {
 
 export class World {
   readonly solids = new SolidWorld();
+  private readonly motion: GardenMotion;
+  private readonly roots = sites.map((s,i) => rootLight(s.r, palette[i].glow));
+  private readonly bloomTimes = new Map<number, number>();
+
+  bloom(index: number, time: number) {
+    this.bloomTimes.set(index, time);
+  }
+
+  private coverShadow = new T.Mesh(shadeGeo, shadeMaterial());
   private sky=skyDome();
   private water=waterSurface(islandDepths);
   private shafts=underwaterShafts();
   private stream=waterfall();
   private dust=pollen();
-  private fog=new T.FogExp2('#9dbab0',.0049);
-  private ambient=new T.HemisphereLight('#e4f0d1','#435454',2.12);
-  private sun=new T.DirectionalLight('#fff0be',2.45);
+  private fog=new T.FogExp2('#638593',.0049);
+  private ambient=new T.HemisphereLight('#97c6ea','#435454',2.12);
+  private sun=new T.DirectionalLight('#ffd48c',2.45);
   private flowers: ReturnType<typeof restorationFlower>[] = [];
-  private routes: T.Points<T.BufferGeometry,T.PointsMaterial>[] = [];
+  private routes: T.Points<T.BufferGeometry,T.ShaderMaterial>[] = [];
   private halo: T.Group;
 
   private detail: { group: T.Group; plants: T.Group; landmark: T.Group; setDetail: ReturnType<typeof decorate> }[] = [];
@@ -734,15 +748,18 @@ export class World {
 
   private vanes: T.Group[] = [];
   private distant=new T.Group();
-  private nearFog=new T.Color('#9dbab0');
+  private nearFog=new T.Color('#638593');
   private deepFog=new T.Color('#16485e');
-  private upperLight=new T.Color('#e4f0d1');
+  private upperLight=new T.Color('#97c6ea');
   private lowerLight=new T.Color('#82c4df');
-  private daylight=new T.Color('#fff0be');
+  private daylight=new T.Color('#ffd48c');
   private refractedLight=new T.Color('#96e2e9');
   private mist=new T.Group();
 
   constructor(scene: T.Scene) {
+    this.motion = new GardenMotion(scene);
+    this.coverShadow.scale.set(1.05, 1, .87);
+    scene.add(this.coverShadow);
     scene.fog=this.fog;
     this.sun.position.set(-32,39,-48);
     const fill=new T.DirectionalLight('#9cd4ec',.55);
@@ -786,6 +803,7 @@ export class World {
       const scheme=palette[i];
       const plants = new T.Group();
       const landmark = new T.Group();
+      group.add(this.roots[i]);
       group.add(terrain(s.r,islandDepths[i],scheme.top,scheme.edge,scheme.stone,53+i),plants,landmark);
       this.detail.push({ group, plants, landmark, setDetail: decorate(plants,i,s.r) });
       if (i < 4) architecture(landmark,i);
@@ -801,8 +819,9 @@ export class World {
         const lampPositions:number[]=[];
         const start=new T.Vector3(s.x,s.y+1.7,s.z);
         const end=new T.Vector3(sites[0].x,sites[0].y+1.2,sites[0].z);
-        for(let j=0;j<75;j++){
-          const u=(j+.4)/75;
+        const samples = Math.ceil(start.distanceTo(end) * 2);
+        for(let j=0;j<samples;j++){
+          const u=(j+.4)/samples;
           const p=start.clone().lerp(end,u);
           p.y+=Math.sin(u*Math.PI)*3;
           p.x+=Math.sin(u*Math.PI*2)*1.13;
@@ -810,7 +829,7 @@ export class World {
         }
         const geo=new T.BufferGeometry();
         geo.setAttribute('position',new T.Float32BufferAttribute(lampPositions,3));
-        const route=new T.Points(geo,new T.PointsMaterial({color:scheme.glow,size:.16,transparent:true,blending:T.AdditiveBlending,depthWrite:false,opacity:.65}));
+        const route=new T.Points(geo,pollenCurrent(scheme.glow));
         scene.add(route);
         route.visible=false;
         this.routes.push(route);
@@ -868,21 +887,28 @@ export class World {
   }
 
   update(t: number, player: T.Vector3, restored: ReadonlySet<number>, ultra: boolean, title = false, camera: T.Vector3 = player) {
+    this.motion.seek(t, camera, restored, title);
     this.detail.forEach(({ group, plants, landmark, setDetail }, index) => {
       const distance = player.distanceTo(group.position);
       group.visible = distance < 425 && (!title || index < 4);
+      const root = this.roots[index];
+      root.visible = !title && distance < sites[index].r + 52;
+      root.material.uniforms.time.value = t;
+      root.material.uniforms.age.value = restored.has(index) ? t - (this.bloomTimes.get(index) ?? -10) : -1;
       landmark.visible = distance < 320;
       plants.visible = distance < (ultra ? 122 : 86);
       setDetail(ultra && distance < 38);
     });
+    this.coverShadow.visible = title;
+    if (title) this.coverShadow.position.set(player.x, player.y - .025, player.z);
     const depth = title ? 0 : Math.max(0, waterLevel - camera.y);
     const below = T.MathUtils.smoothstep(depth, 0, 1.8);
     const abyss = T.MathUtils.smoothstep(depth, 7, 54);
     this.fog.color.copy(this.nearFog).lerp(this.deepFog,below);
     this.fog.density=T.MathUtils.lerp(title ? .0088 : .0049,.023 + abyss*.011,below);
-    this.ambient.intensity=T.MathUtils.lerp(2.12,1.44 - abyss*.25,below);
+    this.ambient.intensity=T.MathUtils.lerp(1.68,1.44 - abyss*.25,below);
     this.ambient.color.copy(this.upperLight).lerp(this.lowerLight,below);
-    this.sun.intensity=T.MathUtils.lerp(2.45,1.23 - abyss*.77,below);
+    this.sun.intensity=T.MathUtils.lerp(2.95,1.23 - abyss*.77,below);
     this.sun.color.copy(this.daylight).lerp(this.refractedLight,below);
     this.sky.position.copy(camera);
     this.sky.material.uniforms.time.value=t;
@@ -904,17 +930,18 @@ export class World {
       ring.material.opacity=.28*Math.sin(p*Math.PI);
     });
     this.flowers.forEach(({rotor,lightMat,petalMat},i) => {
-      const awake=i===0||restored.has(i);
+      const awake=restored.has(i);
       rotor.rotation.y=t*(awake?.34:.17)+i*.56;
       rotor.position.y=1.32+Math.sin(t*1.8+i)*.12;
-      rotor.scale.x=rotor.scale.z=T.MathUtils.lerp(rotor.scale.x,awake?1:.52,.09);
-      rotor.scale.y=T.MathUtils.lerp(rotor.scale.y,awake?1:1.26,.09);
-      lightMat.emissiveIntensity=(awake?.95:.24)+Math.sin(t*2.2+i)*.12;
+      const open = awake ? 1 - Math.pow(1 - T.MathUtils.clamp(this.roots[i].material.uniforms.age.value, 0, 1), 3) : 0;
+      rotor.scale.x=rotor.scale.z=.52 + .48*open;
+      rotor.scale.y=1.26 - .26*open;
+      lightMat.emissiveIntensity=(awake?1.32:.42)+Math.sin(t*2.2+i)*.12;
       petalMat.emissiveIntensity=awake?.35:.08;
     });
     this.routes.forEach((route,i) => {
       route.visible=restored.has(i+1);
-      route.material.opacity=.59+Math.sin(t*2.2+i*.7)*.18;
+      route.material.uniforms.time.value=t;
     });
   }
 }

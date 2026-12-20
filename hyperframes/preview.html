@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Garden motion study · MicroDuck</title>
+<style>
+  body { margin: 0; background: #081e2b; color: #fff2d9; font: 16px system-ui; display: grid; min-height: 100dvh; place-items: center }
+  main { width: min(100vw, (100dvh - 88px)*16/9); }
+  iframe { display: block; width: 100%; aspect-ratio: 16/9; border: none }
+  nav { display: flex; align-items: center; gap: 16px; padding: 12px }
+  input { flex: 1; min-width: 36px; accent-color: #ffdc8d }
+  select,button { font: inherit; background: #081e2b; color: inherit; padding: 6px; border: 1px solid #ffdc8d80; border-radius: 6px }
+</style>
+<main>
+  <iframe title="Garden animation"></iframe>
+  <nav>
+    <button type="button">Pause</button>
+    <input type="range" min="0" max="72" step=".01" value="0" aria-label="Time in seconds">
+    <select aria-label="Garden"></select>
+  </nav>
+</main>
+<script type="module">
+  import { sites } from '../src/pollen/map.ts'
+  const frame = document.querySelector('iframe')
+  const toggle = document.querySelector('button')
+  const time = document.querySelector('input')
+  const garden = document.querySelector('select')
+  sites.forEach((site,i) => garden.add(new Option(site.name,i)))
+  frame.onload = () => {
+    const timeline = frame.contentWindow.__timelines.gardens
+    timeline.eventCallback('onUpdate', () => {
+      const t = timeline.time()
+      time.value = t
+      garden.selectedIndex = Math.min(11,Math.floor(t/6))
+    })
+    function play(running) {
+      toggle.textContent = running ? 'Pause' : 'Play'
+      timeline.paused(!running)
+    }
+    toggle.onclick = () => play(timeline.paused())
+    time.oninput = () => timeline.seek(time.valueAsNumber, false)
+    garden.onchange = () => timeline.seek(garden.selectedIndex*6, false)
+    timeline.repeat(-1)
+    play(!matchMedia('(prefers-reduced-motion: reduce)').matches)
+  }
+  frame.src = './dist/index.html'
+</script>
+</html>
