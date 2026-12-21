@@ -231,3 +231,6 @@
   .pollen-footer { gap: 4px; padding-top: 6px; }
   .pollen-footer .pollen-keys span { display: none; }
 }
+.course-hud { position: absolute; inset: 0; padding: clamp(13px, 2.5vw, 32px); pointer-events: none; }
+.course-hud .pollen-objective { padding: 11px 17px; }
+.course-hud .pollen-prompt { bottom: max(14vh, 76px); }

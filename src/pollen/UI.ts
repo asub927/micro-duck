@@ -1,5 +1,6 @@
 import { worldRadius, sites, type Frame } from './map'
 import './ui.css'
+import type { Course } from './Course'
 
 const ring = `<svg viewBox="0 0 40 40" fill="none" aria-hidden="true"><path d="M14 6a15 15 0 1 0 19 7M24 5l4 5 6-1M18 14c6 3 8 9 2 14-5-3-7-9-2-14Z" stroke="currentColor" stroke-width="1.5"/></svg>`
 const soloKeys = '<kbd>W A S D</kbd> Move <kbd>Space</kbd> Rise <kbd>Shift</kbd> Dive <kbd>E</kbd> Pulse <span>Drag to look · Scroll to zoom</span>'
@@ -24,6 +25,7 @@ export class UI {
   private readonly chart: HTMLElement
   private readonly locator: HTMLElement
   private readonly chapter: HTMLElement
+  private readonly courseHud: HTMLElement
   private started = false
   private completed = false
 
@@ -35,7 +37,7 @@ export class UI {
         <header class="pollen-brand">${ring}<span>MICRODUCK<span class="pollen-brand-sub">A FIELD EXPEDITION</span></span></header>
         <main class="pollen-intro">
           <h1 id="pollen-name">The Last <em>Pollinator</em></h1>
-          <p>Wake twelve sleeping gardens with a pulse.</p>
+          <p>Fly between twelve gardens. Jump for pollen to wake each flower.</p>
           <div class="pollen-launch-row">
             <button class="pollen-launch" type="button">Begin expedition <span aria-hidden="true">→</span></button>
             <span class="pollen-enter"><kbd>Enter</kbd></span>
@@ -69,12 +71,18 @@ export class UI {
         </aside>
         <div class="pollen-field-keys pollen-keys">${soloKeys}<div class="pollen-second-keys" hidden><b>P2</b> ${pairKeys}</div></div>
       </section>
+      <section class="course-hud" hidden>
+        <div class="pollen-objective"><div><div class="pollen-distance"></div><div class="pollen-target"></div></div></div>
+        <div class="pollen-prompt" aria-live="polite"></div>
+        <div class="pollen-field-keys pollen-keys"><kbd>A D</kbd> Run <kbd>Space</kbd> Jump <span class="course-pair">P2 · ← → Run · / Jump</span><kbd>Esc</kbd> Leave course</div>
+      </section>
       <section class="pollen-ending" aria-labelledby="pollen-end" hidden>
         <div>${ring}<h2 id="pollen-end">Back to the sun</h2><p>All twelve gardens bloom again.</p>
         <button class="pollen-launch pollen-continue" type="button">Keep exploring <span aria-hidden="true">↗</span></button></div>
       </section>`
 
     const select = <T extends HTMLElement>(selector: string) => root.querySelector<T>(selector)!
+    this.courseHud = select('.course-hud')
     this.title = select('.pollen-title')
     this.hud = select('.pollen-hud')
     this.journal = select('.pollen-journal')
@@ -120,7 +128,7 @@ export class UI {
     })
     continueButton.addEventListener('click', dismissEnding)
     window.addEventListener('keydown', event => {
-      if (event.repeat || event.altKey || event.ctrlKey || event.metaKey) return
+      if (!this.courseHud.hidden || event.repeat || event.altKey || event.ctrlKey || event.metaKey) return
       if (!this.started && event.key === 'Enter' && !root.contains(document.activeElement)) {
         event.preventDefault()
         begin()
@@ -143,6 +151,32 @@ export class UI {
   private toggleJournal() {
     this.journal.hidden = !this.journal.hidden
     this.journalToggle.setAttribute('aria-expanded', String(!this.journal.hidden))
+  }
+
+  showCourse(course: Course) {
+    const hud = this.courseHud
+    if (hud.hidden) {
+      if (!this.journal.hidden) this.toggleJournal()
+      this.hud.hidden = true
+      hud.hidden = false
+      hud.querySelector('.pollen-target')!.textContent = sites[course.index].name
+      hud.querySelector<HTMLElement>('.course-pair')!.hidden = course.runners.length < 2
+    }
+    const status = hud.querySelector('.pollen-distance')!
+    const label = `Course ${course.index+1} · Pollen ${course.pollen} / 3`
+    if (status.textContent !== label) status.textContent = label
+    const prompt = hud.querySelector<HTMLElement>('.pollen-prompt')!
+    const next = course.pads.find(p => p.x > course.runners[0].x && p.x < course.runners[0].x+9)
+    const hint = next?.beetle ? 'Land on the red shell to bounce.' : next?.kind === 'F' ? 'Orange ledges fold away. Keep moving!' :
+      next?.kind === 'S' ? 'Pink petals spring you upward.' : course.pollen === 3 ? 'Reach the golden ring.' : ''
+    const text = course.notice > 0 ? course.message : hint
+    if (prompt.textContent !== text) prompt.textContent = text
+    prompt.hidden = !text
+  }
+
+  leaveCourse() {
+    this.courseHud.hidden = true
+    this.hud.hidden = false
   }
 
   update(frame: Frame) {
@@ -168,7 +202,7 @@ export class UI {
     this.arrow.style.transform = `rotate(${frame.bearing}rad)`
     this.status.textContent = `${frame.restored.size} / ${sites.length} restored`
     const pulse = frame.coop ? 'Pulse with E or ,' : 'Press E to pulse'
-    const prompt = frame.message || (frame.inRange && !atGoal ? pulse : frame.action)
+    const prompt = frame.message || (frame.action.startsWith('E ·') ? frame.action : frame.inRange && !atGoal ? pulse : frame.action)
     if (this.prompt.textContent !== prompt) this.prompt.textContent = prompt
     this.prompt.hidden = !prompt
     this.entries.forEach((entry, index) => {

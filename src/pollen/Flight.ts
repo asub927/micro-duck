@@ -194,7 +194,7 @@ export class Flyer {
         target.z = this.island.z + dz * (this.island.r - .01) / reach;
       }
     }
-    target.y = floor(target.x, target.z) + soleDepth;
+    target.y = this.island ? floor(target.x, target.z) + soleDepth : this.position.y - groundClearance + soleDepth;
   }
 
   private plantFeet(dt: number, speed: number) {
@@ -252,6 +252,14 @@ export class Flyer {
       (2 * thigh * shin), -1, 1));
     const pitch = Math.atan2(-hip.z, down) - Math.atan2(shin * Math.sin(knee), thigh + shin * Math.cos(knee));
     return { roll, pitch, knee };
+  }
+
+  poseOnPlatform(dt: number, t: number, x: number, y: number, z: number, vx: number, vy: number, landed: boolean) {
+    this.island = undefined;
+    this.position.set(x, y + groundClearance, z);
+    this.velocity.set(vx, vy, 0);
+    this.grounded = landed;
+    this.pose(dt, t);
   }
 
   pose(dt: number, t: number, title = false) {

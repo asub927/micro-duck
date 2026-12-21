@@ -9,6 +9,8 @@ import { floor, sites, sceneNames, availableSites, worldRadius, maxAltitude, min
 import { UI } from './UI';
 import { World } from './World';
 
+import { Course } from './Course';
+import { CourseView } from './CourseView';
 import { Trials, trialPulseRange } from './Trials';
 const flowerRange = 8.5;
 const storageKey = 'microduck.pollen.progress.v1';
@@ -87,6 +89,7 @@ export class Game {
     x: 0, y: 0, z: 7, target: 0, action: '', goalY: 0, distance: 7, bearing: 0, restored: this.progress.restored,
     complete: this.progress.complete, coop: false, ultra: false, message: '', inRange: false,
   };
+  private courseView?: CourseView;
   private title = true;
   private dragging = false;
   private yaw = 0;
@@ -117,7 +120,7 @@ export class Game {
     const inspect = {
       scene: (name: string) => this.goToScene(name),
       state: () => ({
-        ...this.frame, goal: this.trials.goal(this.frame.target), solved: [...this.trials.solved], restored: [...this.progress.restored], title: this.title,
+        ...this.frame, course: this.courseView?.course, goal: this.trials.goal(this.frame.target), solved: [...this.trials.solved], restored: [...this.progress.restored], title: this.title,
         cameraY: this.camera.position.y,
         wings: this.players[0].duck.root.getObjectByName('flight-wings')?.visible,
         grounded: this.players[0].grounded,
@@ -155,7 +158,7 @@ export class Game {
       this.cameraReady = false;
       this.announce(this.progress.complete ? 'All twelve gardens are awake.' : this.progress.restored.has(0)
         ? 'Follow the signal to the next garden.'
-        : 'Press E to wake the nursery flower.', 6);
+        : 'Press E to enter the nursery jump course.', 6);
     }
     this.title = false;
     this.resize();
@@ -181,10 +184,20 @@ export class Game {
   private bindControls() {
     const activeButton = () => document.activeElement instanceof HTMLButtonElement;
     window.addEventListener('keydown', event => {
+      if (this.courseView && event.code === 'Escape' && !event.defaultPrevented) {
+        this.exitCourse();
+        return;
+      }
       if (this.title || !flightCodes.has(event.code) || (event.code === 'Space' && activeButton())) return;
       event.preventDefault();
       this.keys.add(event.code);
       if (event.repeat) return;
+      if (this.courseView) {
+        // Keep taps shorter than a render frame, including on slow devices.
+        const runner = this.courseView.course.runners[event.code === 'Space' ? 0 : 1];
+        if (runner && (event.code === 'Space' || event.code === 'Slash')) runner.buffer = .14;
+        return;
+      }
       if (event.code === 'KeyR' && this.frame.coop) {
         const { x, y, z } = this.players[0].position;
         const side = x > 0 ? -1.6 : 1.6;
@@ -254,7 +267,7 @@ export class Game {
 
   private finishTrial() {
     this.audio.playGoalFanfare();
-    this.announce('Trial complete. Pulse the central flower.', 3);
+    this.announce('Trial complete. Enter the course at the flower.', 3);
     this.save();
   }
 
@@ -265,8 +278,7 @@ export class Game {
     this.audio.playLidarPing();
     const nearby = sites.findIndex((_, i) => this.siteDistance(i, player) <= flowerRange);
     if (nearby >= 0 && restored.has(nearby) && (complete || nearby !== index)) {
-      this.pulses[playerIndex].emit(player.position, 0xffd072, 12);
-      this.announce(`${sites[nearby].name} is already restored.`, 2);
+      this.enterCourse(nearby);
       return;
     }
     const goal = this.trials.goal(index);
@@ -285,7 +297,27 @@ export class Game {
       if (!complete) this.announce(`${sites[index].name} · Pulse within ${flowerRange} m of the flower.`, 2.3);
       return;
     }
-    this.pulses[playerIndex].emit(player.position, 0xffd072, 23);
+    if (restored.size < sites.length) this.enterCourse(index);
+    else this.restore(index);
+  }
+
+  private enterCourse(index: number) {
+    this.keys.clear();
+    this.audio.travel(0, false, true);
+    this.courseView = new CourseView(new Course(index, this.frame.coop, hz => this.audio.playChime(hz)));
+  }
+
+  private exitCourse() {
+    this.courseView?.dispose();
+    this.courseView = undefined;
+    this.keys.clear();
+    this.ui.leaveCourse();
+    this.announce('', 0);
+  }
+
+  private restore(index: number) {
+    const { restored } = this.progress;
+    this.pulses[0].emit(new THREE.Vector3(sites[index].x, sites[index].y, sites[index].z), 0xffd072, 23);
     this.world.bloom(index, this.elapsed);
     this.flock.bloom(index, this.elapsed);
     if (restored.size === sites.length) {
@@ -365,6 +397,19 @@ export class Game {
       if (next !== this.scale) { this.scale = next; this.resize(); }
     }
 
+    if (this.courseView) {
+      const { course } = this.courseView;
+      course.update(dt, this.keys);
+      if (!course.won) {
+        this.ui.showCourse(course);
+        this.courseView.render(this.renderer, this.camera.aspect, dt);
+        return;
+      }
+      this.exitCourse();
+      this.audio.playGoalFanfare();
+      if (!this.progress.restored.has(course.index)) this.restore(course.index);
+      else this.announce(`${sites[course.index].name} course cleared!`);
+    }
     const player = this.players[0];
     if (!this.title) {
       const underwater = player.position.y < waterLevel;
@@ -414,6 +459,12 @@ export class Game {
     this.frame.distance = Math.hypot(site.x - player.position.x, site.y - player.position.y, site.z - player.position.z);
     this.frame.inRange = goal ? goal.acceptsPulse && this.frame.distance <= trialPulseRange : this.frame.distance <= flowerRange;
     this.frame.action = goal?.action ?? '';
+    const nearby = sites.findIndex((_, i) => this.siteDistance(i, player) <= flowerRange);
+    if (nearby >= 0 && (this.progress.restored.has(nearby) || !goal)) {
+      const finale = nearby === 0 && this.progress.restored.size === sites.length && !this.progress.complete;
+      if (!finale) this.frame.action = this.progress.restored.has(nearby)
+        ? 'E · Replay ' + sites[nearby].name : 'E · Enter jump course';
+    }
     this.frame.target = target;
     this.frame.x = player.position.x;
     this.frame.y = player.position.y;

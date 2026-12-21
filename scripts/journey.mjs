@@ -1,3 +1,4 @@
+import { runCourse } from './course.mjs'
 // Run against a Vite dev server so the test can use its named scene controls.
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
@@ -34,6 +35,19 @@ try {
   await page.waitForFunction(() => window.__pollen.state().z < 6, null, { timeout: 15000 })
   await page.keyboard.up('w')
   await page.keyboard.press('e')
+  await page.waitForSelector('.course-hud')
+  assert.deepEqual(await page.evaluate(() => window.__pollen.state().restored), [])
+  await page.keyboard.down('d')
+  await page.keyboard.down('Space')
+  await page.waitForFunction(() => window.__pollen.state().course.runners[0].y > 1)
+  await page.keyboard.up('Space')
+  await page.keyboard.up('d')
+  await shot('jump')
+  await page.keyboard.press('Escape')
+  await page.waitForSelector('.course-hud', {state:'hidden'})
+  await count(0)
+  await page.keyboard.press('e')
+  await runCourse(page)
   await count(1)
   await page.keyboard.press('j')
   await page.locator('#pollen-journal').waitFor()
@@ -48,6 +62,7 @@ try {
     console.log(name, await page.evaluate(() => window.__pollen.state()))
     await shot(name)
     await page.keyboard.press('e')
+    await runCourse(page)
     await count(n)
   }
   // Check that the original ending now opens chapter two, even with an old completed save.
@@ -76,6 +91,7 @@ try {
   await page.waitForFunction(() => window.__pollen.state().inRange)
   await shot('palace')
   await page.keyboard.press('e')
+  await runCourse(page)
   await count(12)
   await page.evaluate(() => window.__pollen.scene('nursery'))
   await page.keyboard.press('e')
@@ -89,6 +105,7 @@ try {
   await page.locator('.pollen-second-keys').waitFor()
   await count(0)
   await page.keyboard.press(',')
+  await runCourse(page,true)
   await count(1)
   await page.keyboard.down('ArrowRight')
   await page.waitForFunction(() => window.__pollen.state().players[1][0] > 3, null, { timeout: 15000 })

@@ -1,3 +1,4 @@
+import { runCourse } from './course.mjs'
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 
@@ -20,11 +21,15 @@ try {
   }
   await scene('orchard',1)
   await page.keyboard.press('e')
+  await runCourse(page)
   assert.deepEqual((await state()).restored,[1])
   await page.keyboard.press('e')
-  assert.match((await state()).message,/already restored/)
+  await page.waitForSelector('.course-hud')
+  await page.keyboard.press('Escape')
+  assert.deepEqual((await state()).restored,[1])
   await scene('reef',2)
   await page.keyboard.press('e')
+  await runCourse(page)
   assert.deepEqual((await state()).restored,[1,2])
   await scene('cathedral',5)
   await page.keyboard.press('e')
